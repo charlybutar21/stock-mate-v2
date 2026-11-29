@@ -25,8 +25,10 @@ import type { AppBindings, AppEnv } from './shared/types';
 import { D1AuthRepository } from './modules/auth/infra/d1-auth-repository';
 import { WebCryptoHasher } from './modules/auth/infra/web-crypto-hasher';
 import { createAuthRoutes } from './modules/auth/infra/auth-routes';
+import { isIdxMarketActiveWindow } from '@/shared/domain';
 import { D1WatchlistRepository } from './modules/watchlist/infra/d1-watchlist-repository';
 import { D1IdxCatalogRepository } from './modules/watchlist/infra/d1-idx-catalog-repository';
+import { CachedIdxCatalogRepository } from './modules/watchlist/infra/cached-idx-catalog-repository';
 import { D1CustomWatchlistRepository } from './modules/watchlist/infra/d1-custom-watchlist-repository';
 import { CatalogSnapshotStore } from './modules/watchlist/infra/catalog-snapshot-store';
 import { SyncIdxCatalogUseCase } from './modules/watchlist/application/watchlist-catalog-use-cases';
@@ -84,13 +86,14 @@ export function createApp(options?: {
   const marketDataProvider: IdxMarketDataProvider =
     options?.marketDataProvider ?? tradingViewProvider;
 
-  const getDeps = (d1: D1Database) => {
+  const getDeps = (d1: D1Database, kv?: KVNamespace) => {
     const db = drizzle(d1, { schema });
+    const d1IdxCatalogRepo = new D1IdxCatalogRepository(db);
 
     return {
       authRepo: new D1AuthRepository(db),
       watchlistRepo: new D1WatchlistRepository(db),
-      idxCatalogRepo: new D1IdxCatalogRepository(db),
+      idxCatalogRepo: new CachedIdxCatalogRepository(d1IdxCatalogRepo, snapshotStore, kv),
       customWatchlistRepo: new D1CustomWatchlistRepository(db),
       hasher,
       revocationStore,
@@ -269,14 +272,13 @@ export function createApp(options?: {
       }
     }
 
-    const { idxCatalogRepo, snapshotStore: store } = getDeps(c.env.DB);
+    const { idxCatalogRepo, snapshotStore: store } = getDeps(c.env.DB, c.env.STOCK_MATE_KV);
     const { snapshot, cacheStatus } = await store.getSnapshot({
       kv: c.env.STOCK_MATE_KV,
       loadFromD1: async () => {
-        const [stocks, latestSyncedAt] = await Promise.all([
-          idxCatalogRepo.listAll(),
-          idxCatalogRepo.getLatestSyncedAt(),
-        ]);
+        const stocks = await idxCatalogRepo.listAll();
+        const latestSyncedAt =
+          stocks.reduce((max, s) => (s.syncedAt > max ? s.syncedAt : max), 0) || null;
         return { stocks, latestSyncedAt };
       },
     });
@@ -308,16 +310,22 @@ export function createApp(options?: {
       );
     }
 
-    // Stale-while-revalidate backup: if snapshot is >5m old, missing intraday openPrice,
-    // or missing reclassified PROPERTY_REAL_ESTATE stocks, trigger a single KV-locked background refresh.
+    // Stale-while-revalidate backup: ONLY refresh KV (0 D1 writes) during active IDX trading hours
+    // when the 5-minute Cron Trigger appears delayed (>10 min old). Never write to D1 or sync off-hours/weekends.
+    const nowMs = Date.now();
     const needsBgRefresh =
-      Date.now() - snapshot.syncedAtMs >= CATALOG_SWR_MAX_AGE_MS ||
-      (snapshot.items.length > 0 && snapshot.items[0]!.openPrice === null) ||
-      (snapshot.items.length >= 200 &&
-        !snapshot.items.some((item) => item.sector === 'PROPERTY_REAL_ESTATE'));
+      Boolean(c.env.STOCK_MATE_KV) &&
+      isIdxMarketActiveWindow(nowMs) &&
+      nowMs - snapshot.syncedAtMs >= CATALOG_SWR_MAX_AGE_MS;
     if (needsBgRefresh) {
       try {
-        c.executionCtx.waitUntil(triggerGuardedBackgroundSync(c.env));
+        c.executionCtx.waitUntil(
+          triggerGuardedBackgroundSync(c.env, {
+            persistToD1: false,
+            snapshotStore: store,
+            marketDataProvider,
+          }),
+        );
       } catch {
         // Test environment without Cloudflare ExecutionContext
       }
@@ -416,13 +424,41 @@ export function createApp(options?: {
 
 const app = createApp();
 
-export async function runScheduledCatalogSync(env: AppBindings): Promise<void> {
+export const CRON_INTRADAY_KV = '*/5 2-8 * * 1-5';
+export const CRON_EOD_D1_PERSIST = '15 9 * * 1-5';
+
+export function shouldPersistScheduledCronToD1(cron: string, hasKv: boolean): boolean {
+  if (!hasKv) return true;
+  return cron === CRON_EOD_D1_PERSIST;
+}
+
+export function shouldRunScheduledCron(cron: string, nowMs: number = Date.now()): boolean {
+  if (cron === CRON_EOD_D1_PERSIST) {
+    // Allow closing EOD cron at 16:15 WIB Mon-Fri (even with minor scheduler jitter)
+    const wibDay = new Date(nowMs + 7 * 60 * 60 * 1000).getUTCDay();
+    return wibDay >= 1 && wibDay <= 5;
+  }
+  return isIdxMarketActiveWindow(nowMs);
+}
+
+export interface ScheduledCatalogSyncOptions {
+  persistToD1?: boolean;
+  snapshotStore?: CatalogSnapshotStore;
+  marketDataProvider?: IdxMarketDataProvider;
+}
+
+export async function runScheduledCatalogSync(
+  env: AppBindings,
+  options?: ScheduledCatalogSyncOptions,
+): Promise<void> {
   const correlationId = `cron_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const start = Date.now();
   const db = drizzle(env.DB, { schema });
-  const marketDataProvider: IdxMarketDataProvider = new TradingViewIdxProvider();
+  const marketDataProvider: IdxMarketDataProvider =
+    options?.marketDataProvider ?? new TradingViewIdxProvider();
+  const persistToD1 = options?.persistToD1 ?? true;
 
-  const snapshotStore = new CatalogSnapshotStore();
+  const snapshotStore = options?.snapshotStore ?? new CatalogSnapshotStore();
   const useCase = new SyncIdxCatalogUseCase(
     new D1IdxCatalogRepository(db),
     new D1WatchlistRepository(db),
@@ -431,11 +467,12 @@ export async function runScheduledCatalogSync(env: AppBindings): Promise<void> {
   );
 
   try {
-    const result = await useCase.execute(undefined, env.STOCK_MATE_KV);
+    const result = await useCase.execute(undefined, env.STOCK_MATE_KV, { persistToD1 });
     logJson('info', 'cron_catalog_sync_completed', correlationId, {
       syncedCount: result.syncedCount,
       durationMs: Date.now() - start,
       kvEnabled: Boolean(env.STOCK_MATE_KV),
+      persistToD1,
     });
   } catch (err) {
     const safeErrorMessage =
@@ -446,33 +483,52 @@ export async function runScheduledCatalogSync(env: AppBindings): Promise<void> {
       errorName: err instanceof Error ? err.name : 'UnknownError',
       errorMessage: safeErrorMessage,
       durationMs: Date.now() - start,
+      persistToD1,
     });
   }
 }
 
-const CATALOG_SWR_MAX_AGE_MS = 5 * 60 * 1000;
+const CATALOG_SWR_MAX_AGE_MS = 10 * 60 * 1000;
 const CATALOG_SYNC_LOCK_KEY = 'catalog:sync:lock';
+const CATALOG_SYNC_LOCK_TTL_SEC = 240;
+let lastLocalBgSyncAttemptMs = 0;
 
-async function triggerGuardedBackgroundSync(env: AppBindings): Promise<void> {
+async function triggerGuardedBackgroundSync(
+  env: AppBindings,
+  options?: ScheduledCatalogSyncOptions,
+): Promise<void> {
+  const nowMs = Date.now();
+  if (nowMs - lastLocalBgSyncAttemptMs < CATALOG_SYNC_LOCK_TTL_SEC * 1000) {
+    return;
+  }
+  lastLocalBgSyncAttemptMs = nowMs;
+
   if (env.STOCK_MATE_KV) {
     try {
       const existingLock = await env.STOCK_MATE_KV.get(CATALOG_SYNC_LOCK_KEY);
       if (existingLock) return;
-      await env.STOCK_MATE_KV.put(CATALOG_SYNC_LOCK_KEY, String(Date.now()), {
-        expirationTtl: 240,
+      await env.STOCK_MATE_KV.put(CATALOG_SYNC_LOCK_KEY, String(nowMs), {
+        expirationTtl: CATALOG_SYNC_LOCK_TTL_SEC,
       });
     } catch {
       // Proceed even if KV lock read/write fails
     }
   }
-  await runScheduledCatalogSync(env);
+  await runScheduledCatalogSync(env, { persistToD1: false, ...options });
 }
 
 export { CATALOG_SWR_MAX_AGE_MS, triggerGuardedBackgroundSync };
 
 export default {
   fetch: app.fetch,
-  scheduled(_controller: ScheduledController, env: AppBindings, ctx: ExecutionContext) {
-    ctx.waitUntil(runScheduledCatalogSync(env));
+  scheduled(controller: ScheduledController, env: AppBindings, ctx: ExecutionContext) {
+    if (!shouldRunScheduledCron(controller.cron, Date.now())) {
+      return;
+    }
+    const persistToD1 = shouldPersistScheduledCronToD1(
+      controller.cron,
+      Boolean(env.STOCK_MATE_KV),
+    );
+    ctx.waitUntil(runScheduledCatalogSync(env, { persistToD1 }));
   },
 } satisfies ExportedHandler<AppBindings>;

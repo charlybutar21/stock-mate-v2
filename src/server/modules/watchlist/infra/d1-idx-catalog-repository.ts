@@ -1,4 +1,4 @@
-import { desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { IdxSector } from '@/shared/domain';
 import * as schema from '@/server/shared/db/schema';
@@ -6,6 +6,46 @@ import type { IdxCatalogRepository, IdxStockRecord } from '../domain/watchlist.t
 
 const BATCH_CHUNK_SIZE = 100;
 const MIN_PRUNE_CATALOG_SIZE = 200;
+
+export function hasIdxStockDataChanged(existing: IdxStockRecord, incoming: IdxStockRecord): boolean {
+  return (
+    existing.companyName !== incoming.companyName ||
+    existing.sector !== incoming.sector ||
+    existing.currentPrice !== incoming.currentPrice ||
+    existing.openPrice !== incoming.openPrice ||
+    existing.dailyChange !== incoming.dailyChange ||
+    existing.dailyChangeBps !== incoming.dailyChangeBps ||
+    existing.periodLabel !== incoming.periodLabel ||
+    existing.eps !== incoming.eps ||
+    existing.bvps !== incoming.bvps ||
+    existing.dps !== incoming.dps ||
+    existing.roeBps !== incoming.roeBps ||
+    existing.derX100 !== incoming.derX100 ||
+    existing.epsGrowthBps !== incoming.epsGrowthBps ||
+    existing.targetPerX100 !== incoming.targetPerX100 ||
+    existing.targetPbvX100 !== incoming.targetPbvX100 ||
+    existing.marketCapIdr !== incoming.marketCapIdr ||
+    existing.adtvIdr !== incoming.adtvIdr ||
+    existing.roaBps !== incoming.roaBps ||
+    existing.roicBps !== incoming.roicBps ||
+    existing.operatingMarginBps !== incoming.operatingMarginBps ||
+    existing.netMarginBps !== incoming.netMarginBps ||
+    existing.revenueGrowthBps !== incoming.revenueGrowthBps ||
+    existing.netIncomeGrowthBps !== incoming.netIncomeGrowthBps ||
+    existing.currentRatioX100 !== incoming.currentRatioX100 ||
+    existing.netDebtToEbitdaX100 !== incoming.netDebtToEbitdaX100 ||
+    existing.equityToAssetsBps !== incoming.equityToAssetsBps ||
+    existing.wholesaleDerX100 !== incoming.wholesaleDerX100 ||
+    existing.cfoToNiX100 !== incoming.cfoToNiX100 ||
+    existing.fcfMarginBps !== incoming.fcfMarginBps ||
+    existing.fcfYieldBps !== incoming.fcfYieldBps ||
+    existing.cfoPositive !== incoming.cfoPositive ||
+    existing.fcfPositive !== incoming.fcfPositive ||
+    existing.piotroskiFScore !== incoming.piotroskiFScore ||
+    existing.altmanZX100 !== incoming.altmanZX100 ||
+    existing.source !== incoming.source
+  );
+}
 
 function mapRow(row: typeof schema.idxStocks.$inferSelect): IdxStockRecord {
   return {
@@ -125,11 +165,9 @@ export class D1IdxCatalogRepository implements IdxCatalogRepository {
 
   async getLatestSyncedAt(): Promise<number | null> {
     const rows = await this.db
-      .select({ syncedAt: schema.idxStocks.syncedAt })
-      .from(schema.idxStocks)
-      .orderBy(desc(schema.idxStocks.syncedAt))
-      .limit(1);
-    return rows[0]?.syncedAt ?? null;
+      .select({ maxSyncedAt: sql<number | null>`max(${schema.idxStocks.syncedAt})` })
+      .from(schema.idxStocks);
+    return rows[0]?.maxSyncedAt ?? null;
   }
 
   async upsertOne(stock: IdxStockRecord): Promise<void> {
@@ -145,16 +183,18 @@ export class D1IdxCatalogRepository implements IdxCatalogRepository {
   async upsertMany(stocks: IdxStockRecord[], pruneBeforeMs?: number): Promise<void> {
     if (stocks.length === 0) return;
 
-    let existingCount = 0;
-    if (pruneBeforeMs !== undefined) {
-      const countRows = await this.db
-        .select({ count: sql<number>`count(*)` })
-        .from(schema.idxStocks);
-      existingCount = Number(countRows[0]?.count ?? 0);
-    }
+    // Delta-only write optimization: read existing catalog once (~900 rows read is negligible vs
+    // D1's 5M/day read quota) and ONLY write stocks that are new or whose market/fundamental data
+    // actually changed — avoiding wasted D1 row writes on unchanged tickers.
+    const existingRows = await this.listAll();
+    const existingByTicker = new Map(existingRows.map((row) => [row.ticker, row]));
+    const changedStocks = stocks.filter((stock) => {
+      const prev = existingByTicker.get(stock.ticker);
+      return !prev || hasIdxStockDataChanged(prev, stock);
+    });
 
-    for (let i = 0; i < stocks.length; i += BATCH_CHUNK_SIZE) {
-      const chunk = stocks.slice(i, i + BATCH_CHUNK_SIZE);
+    for (let i = 0; i < changedStocks.length; i += BATCH_CHUNK_SIZE) {
+      const chunk = changedStocks.slice(i, i + BATCH_CHUNK_SIZE);
       const statements = chunk.map((stock) =>
         this.db
           .insert(schema.idxStocks)
@@ -168,12 +208,20 @@ export class D1IdxCatalogRepository implements IdxCatalogRepository {
     }
 
     if (pruneBeforeMs !== undefined) {
+      const existingCount = existingRows.length;
       // Anti-wipe guard: never prune a populated IDX catalog if upstream returns a suspiciously small/partial batch
       const isSuspiciousPartialSync =
         existingCount >= MIN_PRUNE_CATALOG_SIZE &&
         stocks.length < Math.max(MIN_PRUNE_CATALOG_SIZE, Math.floor(existingCount * 0.5));
       if (!isSuspiciousPartialSync) {
-        await this.db.delete(schema.idxStocks).where(lt(schema.idxStocks.syncedAt, pruneBeforeMs));
+        const incomingTickers = new Set(stocks.map((s) => s.ticker));
+        const staleTickers = existingRows
+          .filter((row) => !incomingTickers.has(row.ticker))
+          .map((row) => row.ticker);
+        for (let i = 0; i < staleTickers.length; i += BATCH_CHUNK_SIZE) {
+          const slice = staleTickers.slice(i, i + BATCH_CHUNK_SIZE);
+          await this.db.delete(schema.idxStocks).where(inArray(schema.idxStocks.ticker, slice));
+        }
       }
     }
   }

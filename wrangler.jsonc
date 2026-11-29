@@ -10,9 +10,11 @@
   "observability": {
     "enabled": true
   },
-  // Background IHSG catalog sync every 5 minutes during IDX trading hours (08:00-17:55 WIB Mon-Fri) + nightly EOD
+  // Strict IDX trading-hours sync (Mon-Fri WIB):
+  //   - Intraday KV-only every 5 min during Sesi I & II (09:00-15:55 WIB; lunch break skipped in Worker; 0 D1 writes)
+  //   - Closing EOD delta persistence to D1 + 7-day KV snapshot at post-closing (16:15 WIB)
   "triggers": {
-    "crons": ["*/5 1-10 * * 1-5", "0 15 * * *"]
+    "crons": ["*/5 2-8 * * 1-5", "15 9 * * 1-5"]
   },
   // Edge KV binding for 100k concurrent users (zero-D1 catalog snapshots, revocation & distributed rate limiting)
   "kv_namespaces": [

@@ -14,6 +14,7 @@ import type {
   WatchlistItemDto,
   WatchlistQuery,
 } from '@/shared/contracts';
+import { isIdxMarketActiveWindow } from '@/shared/domain';
 import { apiRequest } from '@/client/lib/apiClient';
 import {
   queryCatalogSnapshot,
@@ -59,7 +60,7 @@ export function useCatalogSnapshot(enabled = true) {
     queryKey: ['catalog', 'snapshot'],
     enabled,
     staleTime: CATALOG_SNAPSHOT_STALE_MS,
-    refetchInterval: CATALOG_SNAPSHOT_REFRESH_MS,
+    refetchInterval: () => (isIdxMarketActiveWindow() ? CATALOG_SNAPSHOT_REFRESH_MS : false),
     refetchIntervalInBackground: false,
     queryFn: () => apiRequest<CatalogSnapshotResponse>('/api/v1/catalog/snapshot'),
   });
@@ -74,7 +75,7 @@ export function useWatchlist(query?: Partial<WatchlistQuery>) {
 
   return useQuery<WatchlistItemDto[]>({
     queryKey: ['watchlist', 'list', qs],
-    refetchInterval: AUTO_REFRESH_INTERVAL_MS,
+    refetchInterval: () => (isIdxMarketActiveWindow() ? AUTO_REFRESH_INTERVAL_MS : false),
     refetchIntervalInBackground: false,
     queryFn: async () => {
       const res = await apiRequest<{ items: WatchlistItemDto[] }>(
@@ -89,7 +90,7 @@ export function useWatchlistItem(id: string | undefined) {
   return useQuery<WatchlistItemDto>({
     queryKey: ['watchlist', 'detail', id],
     enabled: Boolean(id),
-    refetchInterval: AUTO_REFRESH_INTERVAL_MS,
+    refetchInterval: () => (isIdxMarketActiveWindow() ? AUTO_REFRESH_INTERVAL_MS : false),
     refetchIntervalInBackground: false,
     queryFn: async () => {
       const res = await apiRequest<{ item: WatchlistItemDto }>(
@@ -204,7 +205,7 @@ export function useCustomWatchlistStocks(
   return useQuery<{ group: CustomWatchlistGroupDto; items: MarketStockDto[] }>({
     queryKey: ['watchlist', 'group-stocks', groupId, qs],
     enabled: Boolean(groupId),
-    refetchInterval: AUTO_REFRESH_INTERVAL_MS,
+    refetchInterval: () => (isIdxMarketActiveWindow() ? AUTO_REFRESH_INTERVAL_MS : false),
     refetchIntervalInBackground: false,
     placeholderData: keepPreviousData,
     queryFn: () =>

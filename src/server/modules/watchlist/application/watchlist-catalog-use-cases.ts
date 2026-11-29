@@ -41,7 +41,7 @@ import {
   type CatalogFallbackRecord,
 } from './watchlist-use-cases';
 
-export const CATALOG_AUTO_SYNC_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+export const CATALOG_AUTO_SYNC_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days (aligned with KV snapshot TTL)
 const ONE_BILLION_IDR = 1_000_000_000;
 
 export function quoteToIdxStockRecord(quote: IdxMarketQuoteDto, syncedAt: number): IdxStockRecord {
@@ -470,6 +470,16 @@ export function filterAndSortMarketStocks(
   return sorted;
 }
 
+export interface SyncIdxCatalogOptions {
+  /**
+   * When false and Cloudflare KV is available, publishes the fresh snapshot to KV only
+   * (0 D1 rows written). Used by high-frequency intraday crons to stay well within
+   * Cloudflare D1's daily write quota while keeping intraday prices fresh every 5 minutes.
+   * Defaults to true (EOD persistence & explicit admin sync).
+   */
+  persistToD1?: boolean;
+}
+
 export class SyncIdxCatalogUseCase {
   constructor(
     private readonly catalogRepo: IdxCatalogRepository,
@@ -478,15 +488,23 @@ export class SyncIdxCatalogUseCase {
     private readonly snapshotStore?: CatalogSnapshotStore,
   ) {}
 
-  async execute(userId?: string, kv?: KVNamespace): Promise<CatalogSyncResponseDto> {
+  async execute(
+    userId?: string,
+    kv?: KVNamespace,
+    options?: SyncIdxCatalogOptions,
+  ): Promise<CatalogSyncResponseDto> {
     const now = Date.now();
     const quotes = this.marketDataProvider.fetchAllIdxStocks
       ? await this.marketDataProvider.fetchAllIdxStocks()
       : [];
 
+    const canSkipD1Write = options?.persistToD1 === false && Boolean(kv) && Boolean(this.snapshotStore);
+
     if (quotes.length > 0) {
       const records = quotes.map((q) => quoteToIdxStockRecord(q, now));
-      await this.catalogRepo.upsertMany(records, now);
+      if (!canSkipD1Write) {
+        await this.catalogRepo.upsertMany(records, now);
+      }
       if (this.snapshotStore) {
         await this.snapshotStore.publishSnapshot(records, now, kv);
       }
@@ -570,10 +588,9 @@ export class ListCatalogStocksUseCase {
           await this.snapshotStore.getSnapshot({
             kv,
             loadFromD1: async () => {
-              const [stocks, latestSyncedAt] = await Promise.all([
-                this.catalogRepo.listAll(),
-                this.catalogRepo.getLatestSyncedAt(),
-              ]);
+              const stocks = await this.catalogRepo.listAll();
+              const latestSyncedAt =
+                stocks.reduce((max, s) => (s.syncedAt > max ? s.syncedAt : max), 0) || null;
               return { stocks, latestSyncedAt };
             },
           })
@@ -610,10 +627,9 @@ export class ListCatalogStocksUseCase {
           await this.snapshotStore.getSnapshot({
             kv,
             loadFromD1: async () => {
-              const [stocks, latestSyncedAt] = await Promise.all([
-                this.catalogRepo.listAll(),
-                this.catalogRepo.getLatestSyncedAt(),
-              ]);
+              const stocks = await this.catalogRepo.listAll();
+              const latestSyncedAt =
+                stocks.reduce((max, s) => (s.syncedAt > max ? s.syncedAt : max), 0) || null;
               return { stocks, latestSyncedAt };
             },
           })

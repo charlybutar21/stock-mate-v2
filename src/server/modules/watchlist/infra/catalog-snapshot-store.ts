@@ -1,10 +1,39 @@
 import type { CatalogSummaryDto, MarketStockDto } from '@/shared/contracts';
 import type { IdxStockRecord } from '../domain/watchlist.types';
 import { mapIdxStockToMarketDto } from '../application/watchlist-catalog-use-cases';
+import { extractQualityColumnsFromInput, toBps, toX100 } from '../application/watchlist-use-cases';
 
 export const CATALOG_SNAPSHOT_KV_KEY = 'catalog:v4:latest';
-const CATALOG_SNAPSHOT_KV_TTL_SECONDS = 12 * 60 * 60; // 12 hours
+export const CATALOG_SNAPSHOT_KV_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (survives weekends & long IDX holidays)
 const ISOLATE_SNAPSHOT_TTL_MS = 30_000; // 30s hot in-isolate cache
+
+export function marketStockDtoToIdxStockRecord(
+  item: MarketStockDto,
+  syncedAtMs: number,
+): IdxStockRecord {
+  const f = item.fundamentals;
+  return {
+    ticker: item.ticker,
+    companyName: item.companyName,
+    sector: item.sector,
+    currentPrice: item.currentPrice,
+    openPrice: item.openPrice,
+    dailyChange: item.dailyChange,
+    dailyChangeBps: toBps(item.dailyChangePct),
+    periodLabel: f.periodLabel,
+    eps: f.eps,
+    bvps: f.bvps,
+    dps: f.dps,
+    roeBps: toBps(f.roePct),
+    derX100: toX100(f.der),
+    epsGrowthBps: toBps(f.epsGrowthPct),
+    targetPerX100: toX100(f.targetPer),
+    targetPbvX100: toX100(f.targetPbv),
+    ...extractQualityColumnsFromInput(f),
+    source: 'idx_snapshot',
+    syncedAt: syncedAtMs,
+  };
+}
 
 export interface CatalogSnapshotPayload {
   version: 1;
@@ -71,8 +100,54 @@ export function buildCatalogSnapshot(
  * Scoped per createApp() instance so isolated tests never leak state across runs.
  */
 export class CatalogSnapshotStore {
-  private hotSnapshot: { payload: CatalogSnapshotPayload; expiresAtMs: number } | null = null;
+  private hotSnapshot: {
+    payload: CatalogSnapshotPayload;
+    expiresAtMs: number;
+    recordMap?: Map<string, IdxStockRecord>;
+  } | null = null;
   private inFlightLoad: Promise<CatalogSnapshotPayload | null> | null = null;
+
+  private getOrBuildRecordMap(): Map<string, IdxStockRecord> | null {
+    if (!this.hotSnapshot) return null;
+    if (!this.hotSnapshot.recordMap) {
+      const map = new Map<string, IdxStockRecord>();
+      const { items, syncedAtMs } = this.hotSnapshot.payload;
+      for (const item of items) {
+        map.set(item.ticker, marketStockDtoToIdxStockRecord(item, syncedAtMs));
+      }
+      this.hotSnapshot.recordMap = map;
+    }
+    return this.hotSnapshot.recordMap;
+  }
+
+  /**
+   * Returns a ticker -> IdxStockRecord map backed by hot isolate memory or Cloudflare KV.
+   * Never triggers a D1 full-table read; returns null when KV is unbound/cold so callers
+   * can fall back to targeted primary-key lookups in D1.
+   */
+  async getCachedRecordMap(kv?: KVNamespace): Promise<Map<string, IdxStockRecord> | null> {
+    const now = Date.now();
+    if (this.hotSnapshot && this.hotSnapshot.expiresAtMs > now) {
+      return this.getOrBuildRecordMap();
+    }
+
+    if (!kv) return null;
+
+    try {
+      const fromKv = await kv.get<CatalogSnapshotPayload>(CATALOG_SNAPSHOT_KV_KEY, 'json');
+      if (fromKv && fromKv.version === 1 && Array.isArray(fromKv.items)) {
+        this.hotSnapshot = {
+          payload: fromKv,
+          expiresAtMs: Date.now() + ISOLATE_SNAPSHOT_TTL_MS,
+        };
+        return this.getOrBuildRecordMap();
+      }
+    } catch {
+      // Graceful fallback to D1 when KV read fails
+    }
+
+    return null;
+  }
 
   async getSnapshot(options: {
     kv?: KVNamespace;

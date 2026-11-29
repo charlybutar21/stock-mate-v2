@@ -64,7 +64,7 @@ function assertValidTickerParam(ticker: string): string {
 }
 
 export function createWatchlistRoutes(
-  getDeps: (db: D1Database) => {
+  getDeps: (db: D1Database, kv?: KVNamespace) => {
     authRepo: AuthRepository;
     hasher: PasswordHasher;
     revocationStore: SessionRevocationStore;
@@ -112,7 +112,7 @@ export function createWatchlistRoutes(
     }
 
     const user = c.get('user')!;
-    const { watchlistRepo, idxCatalogRepo } = getDeps(c.env.DB);
+    const { watchlistRepo, idxCatalogRepo } = getDeps(c.env.DB, c.env.STOCK_MATE_KV);
     const useCase = new ListWatchlistUseCase(watchlistRepo, idxCatalogRepo);
     const items = await useCase.execute(user.id, parsed.data);
 
@@ -131,7 +131,10 @@ export function createWatchlistRoutes(
 
   router.post('/sync-all', syncAllRateLimiter, async (c) => {
     const user = c.get('user')!;
-    const { watchlistRepo, idxCatalogRepo, marketDataProvider } = getDeps(c.env.DB);
+    const { watchlistRepo, idxCatalogRepo, marketDataProvider } = getDeps(
+      c.env.DB,
+      c.env.STOCK_MATE_KV,
+    );
     const useCase = new SyncAllWatchlistUseCase(watchlistRepo, marketDataProvider, idxCatalogRepo);
     const result = await useCase.execute(user.id);
 
@@ -141,7 +144,10 @@ export function createWatchlistRoutes(
   router.post('/ensure', writeRateLimiter, async (c) => {
     const input = await parseJsonBody(c, ensureWatchlistStockSchema);
     const user = c.get('user')!;
-    const { watchlistRepo, idxCatalogRepo, marketDataProvider } = getDeps(c.env.DB);
+    const { watchlistRepo, idxCatalogRepo, marketDataProvider } = getDeps(
+      c.env.DB,
+      c.env.STOCK_MATE_KV,
+    );
     const useCase = new EnsureWatchlistItemUseCase(
       watchlistRepo,
       idxCatalogRepo,
@@ -188,7 +194,7 @@ export function createWatchlistRoutes(
       customWatchlistRepo,
       marketDataProvider,
       snapshotStore,
-    } = getDeps(c.env.DB);
+    } = getDeps(c.env.DB, c.env.STOCK_MATE_KV);
     const useCase = new ListCatalogStocksUseCase(
       idxCatalogRepo,
       watchlistRepo,
@@ -246,6 +252,7 @@ export function createWatchlistRoutes(
     const user = c.get('user')!;
     const { customWatchlistRepo, idxCatalogRepo, watchlistRepo, marketDataProvider } = getDeps(
       c.env.DB,
+      c.env.STOCK_MATE_KV,
     );
     const useCase = new CreateCustomWatchlistUseCase(
       customWatchlistRepo,
@@ -302,7 +309,10 @@ export function createWatchlistRoutes(
     }
 
     const user = c.get('user')!;
-    const { customWatchlistRepo, idxCatalogRepo, watchlistRepo } = getDeps(c.env.DB);
+    const { customWatchlistRepo, idxCatalogRepo, watchlistRepo } = getDeps(
+      c.env.DB,
+      c.env.STOCK_MATE_KV,
+    );
     const useCase = new ListCustomWatchlistStocksUseCase(
       customWatchlistRepo,
       idxCatalogRepo,
@@ -319,6 +329,7 @@ export function createWatchlistRoutes(
     const user = c.get('user')!;
     const { customWatchlistRepo, idxCatalogRepo, watchlistRepo, marketDataProvider } = getDeps(
       c.env.DB,
+      c.env.STOCK_MATE_KV,
     );
     const useCase = new AddStockToCustomWatchlistUseCase(
       customWatchlistRepo,
@@ -347,7 +358,7 @@ export function createWatchlistRoutes(
   router.get('/:id', async (c) => {
     const user = c.get('user')!;
     const id = assertValidItemId(c.req.param('id'));
-    const { watchlistRepo, idxCatalogRepo } = getDeps(c.env.DB);
+    const { watchlistRepo, idxCatalogRepo } = getDeps(c.env.DB, c.env.STOCK_MATE_KV);
     const useCase = new GetWatchlistItemUseCase(watchlistRepo, idxCatalogRepo);
     const item = await useCase.execute(user.id, id);
 

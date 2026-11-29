@@ -1,12 +1,48 @@
 import { drizzle } from 'drizzle-orm/d1';
 import { describe, expect, it } from 'vitest';
+import { isIdxMarketActiveWindow } from '@/shared/domain';
 import * as schema from '@/server/shared/db/schema';
 import { CircuitBreaker } from '@/server/shared/resilience/circuit-breaker';
 import { computeBankJustifiedPbv } from '@/server/modules/market-data/domain/market-data.types';
 import { WebCryptoHasher } from '@/server/modules/auth/infra/web-crypto-hasher';
+import {
+  CATALOG_SNAPSHOT_KV_KEY,
+  CATALOG_SNAPSHOT_KV_TTL_SECONDS,
+  CatalogSnapshotStore,
+} from '@/server/modules/watchlist/infra/catalog-snapshot-store';
+import { CachedIdxCatalogRepository } from '@/server/modules/watchlist/infra/cached-idx-catalog-repository';
 import { D1IdxCatalogRepository } from '@/server/modules/watchlist/infra/d1-idx-catalog-repository';
+import { D1WatchlistRepository } from '@/server/modules/watchlist/infra/d1-watchlist-repository';
+import {
+  CATALOG_AUTO_SYNC_TTL_MS,
+  SyncIdxCatalogUseCase,
+} from '@/server/modules/watchlist/application/watchlist-catalog-use-cases';
 import type { IdxStockRecord } from '@/server/modules/watchlist/domain/watchlist.types';
+import {
+  CRON_EOD_D1_PERSIST,
+  CRON_INTRADAY_KV,
+  shouldPersistScheduledCronToD1,
+  shouldRunScheduledCron,
+} from '@/server/index';
 import { createTestD1 } from './d1-test-helper';
+
+function createMockKv() {
+  const store = new Map<string, { value: string; ttl?: number }>();
+  const kv = {
+    async get(key: string, type?: 'text' | 'json') {
+      const entry = store.get(key);
+      if (!entry) return null;
+      return type === 'json' ? JSON.parse(entry.value) : entry.value;
+    },
+    async put(key: string, value: string, options?: { expirationTtl?: number }) {
+      store.set(key, { value, ttl: options?.expirationTtl });
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+  } as unknown as KVNamespace;
+  return { kv, store };
+}
 
 function makeStockRecord(ticker: string, syncedAt: number): IdxStockRecord {
   return {
@@ -141,5 +177,142 @@ describe('Resilience, Security & Catalog Sync Guards', () => {
     const healthyBatch = initialBatch.slice(0, 210).map((s) => ({ ...s, syncedAt: t3 }));
     await repo.upsertMany(healthyBatch, t3);
     expect((await repo.listAll()).length).toBe(210);
+  });
+
+  it('drops unused D1 write-amplification indexes in migration 0008 and performs delta-only catalog upserts', async () => {
+    const { d1, sqlite } = createTestD1();
+
+    // Verify unused/redundant secondary indexes were dropped by migration 0008
+    const indexes = sqlite
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'index'`)
+      .all() as Array<{ name: string }>;
+    const indexNames = new Set(indexes.map((r) => r.name));
+    expect(indexNames.has('idx_idx_stocks_sector')).toBe(false);
+    expect(indexNames.has('idx_idx_stocks_synced_at')).toBe(false);
+    expect(indexNames.has('idx_fundamentals_watchlist_item_id')).toBe(false);
+
+    const repo = new D1IdxCatalogRepository(drizzle(d1, { schema }));
+    const t1 = 1_700_000_000_000;
+    const initial = [
+      makeStockRecord('BBCA', t1),
+      makeStockRecord('BBRI', t1),
+      makeStockRecord('BMRI', t1),
+    ];
+    await repo.upsertMany(initial, t1);
+
+    // Re-syncing identical stock data with a newer timestamp MUST write 0 rows (preserves t1)
+    const t2 = t1 + 300_000;
+    await repo.upsertMany(
+      initial.map((s) => ({ ...s, syncedAt: t2 })),
+      t2,
+    );
+    const afterNoop = await repo.listAll();
+    expect(afterNoop.every((s) => s.syncedAt === t1)).toBe(true);
+
+    // Updating only BBCA's price MUST write ONLY BBCA (BBRI & BMRI remain untouched at t1)
+    const t3 = t2 + 300_000;
+    await repo.upsertMany(
+      initial.map((s) =>
+        s.ticker === 'BBCA' ? { ...s, currentPrice: 1250, syncedAt: t3 } : { ...s, syncedAt: t3 },
+      ),
+      t3,
+    );
+    const afterDelta = new Map((await repo.listAll()).map((s) => [s.ticker, s]));
+    expect(afterDelta.get('BBCA')?.currentPrice).toBe(1250);
+    expect(afterDelta.get('BBCA')?.syncedAt).toBe(t3);
+    expect(afterDelta.get('BBRI')?.syncedAt).toBe(t1);
+    expect(afterDelta.get('BMRI')?.syncedAt).toBe(t1);
+  });
+
+  it('separates intraday KV-only catalog sync (0 D1 writes) from weekday EOD D1 persistence and serves fresh KV prices via CachedIdxCatalogRepository', async () => {
+    const { d1 } = createTestD1();
+    const db = drizzle(d1, { schema });
+    const d1CatalogRepo = new D1IdxCatalogRepository(db);
+    const watchlistRepo = new D1WatchlistRepository(db);
+    const snapshotStore = new CatalogSnapshotStore();
+    const { kv, store } = createMockKv();
+
+    // Cron persistence & 7-day TTL policy
+    expect(CATALOG_SNAPSHOT_KV_TTL_SECONDS).toBe(7 * 24 * 60 * 60);
+    expect(CATALOG_AUTO_SYNC_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+    expect(shouldPersistScheduledCronToD1(CRON_INTRADAY_KV, true)).toBe(false);
+    expect(shouldPersistScheduledCronToD1(CRON_EOD_D1_PERSIST, true)).toBe(true);
+    expect(shouldPersistScheduledCronToD1(CRON_INTRADAY_KV, false)).toBe(true);
+
+    // Official IDX trading sessions (WIB = UTC+7), including lunch breaks & Friday schedule
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-30T03:00:00Z'))).toBe(true); // Mon 10:00 WIB (Session I)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-30T05:30:00Z'))).toBe(false); // Mon 12:30 WIB (Mon-Thu lunch break)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-30T07:00:00Z'))).toBe(true); // Mon 14:00 WIB (Session II)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-30T09:15:00Z'))).toBe(true); // Mon 16:15 WIB (Post-closing)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-30T01:30:00Z'))).toBe(false); // Mon 08:30 WIB (pre-open)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-30T09:30:00Z'))).toBe(false); // Mon 16:30 WIB (after close)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-12-04T04:45:00Z'))).toBe(false); // Fri 11:45 WIB (Fri lunch break)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-12-04T06:30:00Z'))).toBe(false); // Fri 13:30 WIB (Fri lunch break)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-12-04T07:05:00Z'))).toBe(true); // Fri 14:05 WIB (Fri Session II)
+    expect(isIdxMarketActiveWindow(Date.parse('2026-11-29T04:00:00Z'))).toBe(false); // Sun 11:00 WIB (weekend)
+
+    // Scheduled cron runner skips lunch breaks & weekends
+    expect(shouldRunScheduledCron(CRON_INTRADAY_KV, Date.parse('2026-11-30T05:30:00Z'))).toBe(false); // Mon 12:30 WIB
+    expect(shouldRunScheduledCron(CRON_INTRADAY_KV, Date.parse('2026-11-30T03:00:00Z'))).toBe(true); // Mon 10:00 WIB
+    expect(shouldRunScheduledCron(CRON_EOD_D1_PERSIST, Date.parse('2026-11-30T09:15:00Z'))).toBe(true); // Mon 16:15 WIB
+    expect(shouldRunScheduledCron(CRON_EOD_D1_PERSIST, Date.parse('2026-11-29T09:15:00Z'))).toBe(false); // Sun 16:15 WIB
+
+    const nowIso = new Date().toISOString();
+    const provider = {
+      async fetchIdxQuote(ticker: string) {
+        return {
+          ticker,
+          companyName: `PT ${ticker} Tbk`,
+          sector: 'FINANCIALS' as const,
+          currentPrice: 9500,
+          openPrice: 9400,
+          dailyChange: 100,
+          dailyChangePct: 1.06,
+          periodLabel: 'TTM',
+          fundamentals: {
+            eps: 450,
+            bvps: 2200,
+            dps: 280,
+            roePct: 21,
+            der: null,
+            epsGrowthPct: 10,
+            targetPer: 15,
+            targetPbv: 2.5,
+          },
+          source: 'tradingview' as const,
+          fetchedAt: nowIso,
+        };
+      },
+      async fetchAllIdxStocks() {
+        return [await this.fetchIdxQuote('BBCA')];
+      },
+    };
+
+    const syncUseCase = new SyncIdxCatalogUseCase(
+      d1CatalogRepo,
+      watchlistRepo,
+      provider,
+      snapshotStore,
+    );
+
+    // Intraday sync with persistToD1: false -> writes to KV (7d TTL), 0 rows written to D1!
+    await syncUseCase.execute(undefined, kv, { persistToD1: false });
+    expect(await d1CatalogRepo.listAll()).toHaveLength(0);
+    expect(store.get(CATALOG_SNAPSHOT_KV_KEY)?.ttl).toBe(CATALOG_SNAPSHOT_KV_TTL_SECONDS);
+
+    // CachedIdxCatalogRepository serves BBCA from KV snapshot with fresh intraday price
+    // and falls back to D1 for a ticker absent from KV (TLKM)
+    await d1CatalogRepo.upsertOne(makeStockRecord('TLKM', Date.now()));
+    const cachedRepo = new CachedIdxCatalogRepository(d1CatalogRepo, snapshotStore, kv);
+    const bbca = await cachedRepo.findByTicker('BBCA');
+    expect(bbca?.currentPrice).toBe(9500);
+    expect(bbca?.openPrice).toBe(9400);
+
+    const combined = await cachedRepo.findByTickers(['BBCA', 'TLKM']);
+    expect(combined.map((r) => r.ticker).sort()).toEqual(['BBCA', 'TLKM']);
+
+    // EOD sync with persistToD1: true -> persists BBCA to D1 as well
+    await syncUseCase.execute(undefined, kv, { persistToD1: true });
+    expect((await d1CatalogRepo.findByTicker('BBCA'))?.currentPrice).toBe(9500);
   });
 });

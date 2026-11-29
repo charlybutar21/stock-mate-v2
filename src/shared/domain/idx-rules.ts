@@ -79,3 +79,32 @@ export function stepIdxPrice(currentPrice: number, direction: 'up' | 'down'): nu
 export function isStaleTimestamp(updatedAtMs: number, nowMs: number = Date.now()): boolean {
   return nowMs - updatedAtMs > STALE_THRESHOLD_MS;
 }
+
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+const IDX_SESSION1_START_WIB = 8 * 60 + 45; // 08:45 WIB (pre-opening)
+const IDX_SESSION1_END_MON_THU_WIB = 12 * 60; // 12:00 WIB (Mon-Thu Session I close)
+const IDX_SESSION1_END_FRI_WIB = 11 * 60 + 30; // 11:30 WIB (Fri Session I close)
+const IDX_SESSION2_START_MON_THU_WIB = 13 * 60 + 30; // 13:30 WIB (Mon-Thu Session II open)
+const IDX_SESSION2_START_FRI_WIB = 14 * 60; // 14:00 WIB (Fri Session II open)
+const IDX_POST_CLOSING_END_WIB = 16 * 60 + 20; // 16:15 WIB post-closing + 5m cron jitter buffer
+
+/**
+ * Returns true strictly during official IDX (BEI) trading sessions in WIB (UTC+7):
+ *   - Mon–Thu: 08:45–12:00 WIB (Pre-open + Session I) and 13:30–16:20 WIB (Session II + Post-closing)
+ *   - Fri:     08:45–11:30 WIB (Pre-open + Session I) and 14:00–16:20 WIB (Session II + Post-closing)
+ * Returns false during lunch breaks, nights, Saturdays, and Sundays.
+ */
+export function isIdxMarketActiveWindow(nowMs: number = Date.now()): boolean {
+  const wib = new Date(nowMs + WIB_OFFSET_MS);
+  const day = wib.getUTCDay();
+  if (day === 0 || day === 6) return false;
+
+  const minutesOfDay = wib.getUTCHours() * 60 + wib.getUTCMinutes();
+  const isFriday = day === 5;
+  const session1End = isFriday ? IDX_SESSION1_END_FRI_WIB : IDX_SESSION1_END_MON_THU_WIB;
+  const session2Start = isFriday ? IDX_SESSION2_START_FRI_WIB : IDX_SESSION2_START_MON_THU_WIB;
+
+  const inSession1 = minutesOfDay >= IDX_SESSION1_START_WIB && minutesOfDay <= session1End;
+  const inSession2 = minutesOfDay >= session2Start && minutesOfDay <= IDX_POST_CLOSING_END_WIB;
+  return inSession1 || inSession2;
+}

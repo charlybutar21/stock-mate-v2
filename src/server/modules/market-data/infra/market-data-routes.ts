@@ -19,7 +19,7 @@ const tickerParamSchema = z.object({
 });
 
 export function createMarketDataRoutes(
-  getDeps: (db: D1Database) => {
+  getDeps: (db: D1Database, kv?: KVNamespace) => {
     authRepo: AuthRepository;
     hasher: PasswordHasher;
     revocationStore: SessionRevocationStore;
@@ -44,7 +44,7 @@ export function createMarketDataRoutes(
       throw zodToValidationError(parsed.error);
     }
 
-    const { marketDataProvider, idxCatalogRepo } = getDeps(c.env.DB);
+    const { marketDataProvider, idxCatalogRepo } = getDeps(c.env.DB, c.env.STOCK_MATE_KV);
     const useCase = new GetIdxQuoteUseCase(marketDataProvider, idxCatalogRepo);
     const quote = await useCase.execute(parsed.data.ticker);
 
