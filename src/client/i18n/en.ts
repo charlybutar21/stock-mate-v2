@@ -918,6 +918,116 @@ export const en = {
       'Transparent 4-pillar scoring across Profitability, Growth, Financial Health, and Cash Flow Quality.',
     secondarySignalsTitle: 'Liquidity & Institutional Validation',
   },
+  tradePlan: {
+    title: 'Price Action Reference Plan',
+    subtitle: 'Entry zone, Hold area, TP 1, TP 2 & risk limit aligned to official IDX price ticks',
+    basisLabels: {
+      FUNDAMENTAL_TECHNICAL: 'Valuation + Technical Confluence',
+      FUNDAMENTAL_ONLY: 'Intrinsic Valuation Basis',
+      TECHNICAL_ONLY: 'Technical Support/Resistance Basis',
+      NONE: 'Insufficient Data',
+    },
+    statusLabels: {
+      IN_ENTRY_ZONE: 'In Entry Zone',
+      WAIT_PULLBACK: 'Hold / Wait Pullback',
+      NEAR_TP: 'Near / At TP Area',
+      WAIT_CONFIRMATION: 'Wait Trend Confirmation',
+      AVOID_HIGH_RISK: 'High Risk Caution',
+      INSUFFICIENT_DATA: 'Limited Data',
+    },
+    entryZoneLabel: 'Entry Zone (Buy Area)',
+    entryZoneTooltip:
+      'Price range combining Intrinsic Fair Value discount and nearest technical support (EMA/Pivot S1) for staged buying.',
+    holdZoneLabel: 'Hold / Watch Area',
+    holdZoneTooltip:
+      'Neutral band between Entry and TP 1: hold if you already own shares, or wait for a pullback to the Entry Zone before buying.',
+    tp1Label: 'TP 1 (Conservative)',
+    tp2Label: 'TP 2 (Optimistic)',
+    tpTooltip:
+      'Reference Take-Profit targets derived from Fair Value range, Pivot R1, and 52W High — snapped to official IDX ticks.',
+    stopLossLabel: 'Risk Limit (Stop-Loss Ref)',
+    trailingStopLabel: 'Trailing Stop (Profit Lock)',
+    stopLossTooltip:
+      'Reference downside buffer below the Entry Zone (~1.5x ATR volatility) to help measure Risk-to-Reward before entering.',
+    trailingStopTooltip:
+      'Because this risk level sits above your net break-even price, it acts as a profit-protection trailing stop rather than a cut-loss.',
+    riskRewardLabel: 'Risk : Reward',
+    rrVerdicts: {
+      ATTRACTIVE: 'Attractive R:R',
+      FAIR: 'Fair R:R',
+      UNFAVORABLE: 'Tight R:R',
+      UNKNOWN: '',
+    },
+    netAfterFeesLabel: 'net after IDX fees',
+    vsAvgLabel: 'vs your avg',
+    userBepLabel: 'Your Net BEP (incl. fees)',
+    anchors: {
+      VALUE_AND_SUPPORT: 'Fair Value + Support',
+      VALUE_DISCOUNT: 'Fair Value Discount',
+      TECH_SUPPORT: 'Technical Support',
+      FV_CONSERVATIVE: 'Conservative Fair Value',
+      FV_MODERATE: 'Moderate Fair Value',
+      FV_OPTIMISTIC: 'Optimistic Fair Value',
+      PIVOT_R1: 'Resistance (Pivot R1)',
+      HIGH_52W: '52-Week High',
+      ATR_PROJECTION: 'ATR Volatility Projection',
+      ATR_STOP_BUFFER: '~1.5x ATR below Entry',
+    },
+    warnings: {
+      RSI_OVERBOUGHT: 'RSI ≥ 70 (Overbought) — avoid chasing; wait for a pullback',
+      LOW_LIQUIDITY_SLIPPAGE:
+        'Thin liquidity (ADTV < Rp 500M/day) — high slippage/ARB risk; stop-loss may not fill cleanly',
+      UNFAVORABLE_RR: 'Risk : Reward to TP 1 is below 1:1.5 — consider waiting for a lower entry',
+      OVERVALUED_TECHNICAL_TARGET:
+        'Trading above Fair Value — TP 1 & TP 2 are technical resistance references only',
+      CYCLICAL_PEAK_CAUTION:
+        'Cyclical peak warning active — TP 2 excludes optimistic peak earnings multiple',
+      TP1_BELOW_USER_BEP:
+        'TP 1 sits below your net BEP — treat TP 1 as a loss-reduction zone, not profit',
+    },
+    sizingTipNotOwned:
+      'Execution tip: Split entries (e.g., 40% near upper Entry, 60% near lower Entry) and scale out 50% at TP 1, 50% at TP 2.',
+    sizingTipOwned:
+      'Execution tip: Consider taking 50% partial profit at TP 1 and letting the rest ride toward TP 2 with a trailing stop.',
+    fromCurrentLabel: 'vs current',
+    fromEntryLabel: 'from entry',
+    nowMarker: 'Now',
+    ladderTitle: 'Visual Price Map (IDX Ticks)',
+    guideTitle: 'Quick Guide',
+    guidesNotOwned: {
+      IN_ENTRY_ZONE:
+        'Current price sits inside the reference Entry Zone. Consider staged buying (pyramiding) inside this band rather than all-in at once.',
+      WAIT_PULLBACK:
+        'Current price is above the ideal Entry Zone. Avoid chasing — consider placing limit buy orders near the Entry Zone on a pullback.',
+      NEAR_TP:
+        'Current price is already near or above TP 1, leaving a tighter upside margin. Waiting for a healthier pullback improves Risk : Reward.',
+      WAIT_CONFIRMATION:
+        'Valuation is discounted, but technical trend is still weak (downtrend). Wait for price stabilization or scale in gradually in small tranches.',
+      AVOID_HIGH_RISK:
+        'High-risk fundamental or Value Trap warning is active. Treat levels strictly as technical references and apply tight risk management.',
+      INSUFFICIENT_DATA:
+        'Not enough valuation or technical data is available yet to construct reliable price zones.',
+    },
+    guidesOwned: {
+      IN_ENTRY_ZONE:
+        'Current price sits inside the reference Entry Zone. If thesis remains intact and position weight is still safe, this area aligns with staged accumulation.',
+      WAIT_PULLBACK:
+        'Current price sits in the Hold area above Entry and below TP 1. Consider holding your position while monitoring TP 1 as your first partial profit milestone.',
+      NEAR_TP:
+        'Current price is approaching or inside the TP area. Consider taking partial profits at TP 1 / TP 2 or raising a trailing stop to lock in gains.',
+      WAIT_CONFIRMATION:
+        'Price is discounted but the trend is still declining. Avoid aggressive averaging down until technical momentum stabilizes.',
+      AVOID_HIGH_RISK:
+        'High-risk fundamental or Value Trap warning is active. Review your investment thesis and protect capital carefully.',
+      INSUFFICIENT_DATA:
+        'Not enough valuation or technical data is available yet to construct reliable price zones.',
+    },
+    simulateEntryBtn: 'Plan Buy in Simulator',
+    simulateTpBtn: 'Plan TP in Simulator',
+    autoFillPlanBtn: 'Use Reference TP 1 & TP 2',
+    disclaimer:
+      'Educational Reference Only (OJK Non-Advisory): Price zones are computed mathematically from Core-3 Fair Value, Support/Resistance, and ATR volatility on official IDX ticks — not a buy/sell instruction.',
+  },
   legal: {
     backToApp: 'Back to Stock-Mate',
     lastUpdated: 'Effective Date: 2026',

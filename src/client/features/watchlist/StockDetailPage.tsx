@@ -18,6 +18,7 @@ import { useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import {
   buildStockQuickSummary,
+  buildTradePlan,
   calculateRadarSignal,
   calculateValuation,
   round2,
@@ -63,6 +64,7 @@ import { PerformanceSection } from './PerformanceSection';
 import { QuickSummaryCard } from './QuickSummaryCard';
 import { StockFormModal } from './StockFormModal';
 import { TechnicalAnalysisSection } from './TechnicalAnalysisSection';
+import { TradePlanCard } from './TradePlanCard';
 import {
   useEnsureWatchlistItem,
   useFetchIdxQuote,
@@ -283,6 +285,37 @@ export function StockDetailPage() {
       lang,
     });
   }, [stock, effectivePrice, liveValuation, liveSignal, effectiveTechnical, effectivePerformance, lang]);
+
+  const tradePlan = useMemo(() => {
+    if (!stock || !liveValuation || !liveSignal || !effectiveTechnical) {
+      return null;
+    }
+    return buildTradePlan({
+      currentPrice: effectivePrice,
+      fairValueConservative: liveValuation.fairValue.conservative,
+      fairValueModerate: liveValuation.fairValue.moderate,
+      fairValueOptimistic: liveValuation.fairValue.optimistic,
+      valuationStatus: liveValuation.valuationStatus,
+      mosPct: liveValuation.mosPct,
+      valueTrapRiskLevel: liveValuation.valueTrapShield.riskLevel,
+      valueTrapReasons: liveValuation.valueTrapShield.warnings,
+      fqsScore: stock.quality.score,
+      technicalPhase: liveSignal.technical.phase,
+      signalRegime: liveSignal.regime,
+      guardrails: liveSignal.guardrails,
+      ema20: effectiveTechnical.ema20,
+      ema50: effectiveTechnical.ema50,
+      sma200: effectiveTechnical.sma200,
+      pivotS1: effectiveTechnical.pivotS1,
+      pivotR1: effectiveTechnical.pivotR1,
+      atr14: effectiveTechnical.atr14,
+      rsi14: effectiveTechnical.rsi14,
+      adtvIdr: stock.fundamentals.adtvIdr,
+      high52w: effectiveTechnical.high52w,
+      low52w: effectiveTechnical.low52w,
+      avgBuyPrice: stock.ownedLots > 0 ? stock.avgBuyPrice : null,
+    });
+  }, [stock, effectivePrice, liveValuation, liveSignal, effectiveTechnical]);
 
   const ensurePersonalId = async (): Promise<string> => {
     if (stock?.watchlistItemId) return stock.watchlistItemId;
@@ -667,7 +700,7 @@ export function StockDetailPage() {
         ))}
       </div>
 
-      {/* TAB 1: OVERVIEW (Beginner-Friendly Plain-Language Synthesis + Fair Value + Ratios + Trap Check) */}
+      {/* TAB 1: OVERVIEW (Beginner-Friendly Plain-Language Synthesis + Price Plan + Fair Value + Ratios) */}
       {activeTab === 'overview' && (
         <div className="space-y-5 animate-fade-up">
           <QuickSummaryCard
@@ -676,6 +709,15 @@ export function StockDetailPage() {
             quality={stock.quality}
             onOpenMethodology={() => setMethodologyOpen(true)}
           />
+
+          {tradePlan && (
+            <TradePlanCard
+              ticker={stock.ticker}
+              plan={tradePlan}
+              ownedLots={stock.ownedLots}
+              watchlistItemId={stock.watchlistItemId ?? personalRecord?.id ?? null}
+            />
+          )}
 
           <Card variant="display" className="space-y-4">
             <h3 className="text-xs font-bold tracking-wider text-muted uppercase">

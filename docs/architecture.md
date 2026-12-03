@@ -229,6 +229,7 @@ Located in [`src/shared/domain/`](../src/shared/domain/) with **100% enforced Vi
 | **Quality Engine** | [`quality-score.ts`](../src/shared/domain/quality-score.ts) | 4-track FQS v2 (0–100, S–E grading), 4 weighted pillars, piecewise linear interpolation, 7 weak-link caps, QARP quadrant classification, QARP composite rank score. |
 | **Technical & Signal Engine** | [`technical-signal.ts`](../src/shared/domain/technical-signal.ts) | Trend & Momentum Score (`TMS`, 0–100), EMA/SMA alignment, RSI 14, MACD, ADX 14, ATR 14, Support/Resistance & combined technical signal badges. |
 | **Stock Summary Engine** | [`stock-summary.ts`](../src/shared/domain/stock-summary.ts) | Plain-language beginner summary combining valuation, FQS quality, trap shield, and technical context. |
+| **Trade Plan Engine** | [`trade-plan.ts`](../src/shared/domain/trade-plan.ts) | Multi-factor confluence engine computing OJK-compliant, IDX-tick-aligned Entry Zone, Hold Area, TP 1, TP 2, Stop-Loss reference, and Risk:Reward ratios. |
 | **Simulator & Risk Engine** | [`simulator.ts`](../src/shared/domain/simulator.ts) | Forward multi-tranche average down, Goal-Seek average calculator, Pyramiding 3-stage allocator, Take-Profit ladder & Free-Ride tracker, position summary (`BROKER_GROSS` / `NET_AFTER_FEES`), Portfolio Risk X-Ray (single-stock >25%, sector >40%). |
 
 ---

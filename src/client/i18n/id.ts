@@ -919,6 +919,116 @@ export const id: I18nDictionary = {
       'Penilaian transparan 4 pilar: Profitabilitas, Pertumbuhan, Kesehatan Keuangan, dan Kualitas Arus Kas.',
     secondarySignalsTitle: 'Likuiditas & Validasi Institusional',
   },
+  tradePlan: {
+    title: 'Rencana Harga Referensi (Entry · Hold · TP)',
+    subtitle: 'Zona beli bertahap, area tahan, target TP 1, TP 2 & batas risiko sesuai fraksi resmi BEI',
+    basisLabels: {
+      FUNDAMENTAL_TECHNICAL: 'Kombinasi Valuasi + Teknikal',
+      FUNDAMENTAL_ONLY: 'Basis Valuasi Intrinsik',
+      TECHNICAL_ONLY: 'Basis Support & Resistance',
+      NONE: 'Data Terbatas',
+    },
+    statusLabels: {
+      IN_ENTRY_ZONE: 'Di Area Entry',
+      WAIT_PULLBACK: 'Hold / Tunggu Koreksi',
+      NEAR_TP: 'Dekat / Di Area TP',
+      WAIT_CONFIRMATION: 'Tunggu Konfirmasi Tren',
+      AVOID_HIGH_RISK: 'Waspada Risiko Tinggi',
+      INSUFFICIENT_DATA: 'Data Terbatas',
+    },
+    entryZoneLabel: 'Area Entry (Cicil Beli)',
+    entryZoneTooltip:
+      'Rentang harga menarik hasil gabungan diskon Harga Wajar dan support teknikal terdekat (EMA/Pivot S1) untuk cicil beli bertahap.',
+    holdZoneLabel: 'Area Hold / Pantau',
+    holdZoneTooltip:
+      'Area tengah antara Entry dan TP 1: cocok ditahan (hold) jika sudah punya saham, atau tunggu koreksi ke Area Entry jika baru ingin masuk.',
+    tp1Label: 'TP 1 (Target Konservatif)',
+    tp2Label: 'TP 2 (Target Optimistis)',
+    tpTooltip:
+      'Target Take-Profit referensi dari rentang Harga Wajar, Pivot R1, dan High 52 Minggu — sudah disesuaikan ke fraksi harga resmi BEI.',
+    stopLossLabel: 'Batas Risiko (Stop-Loss Ref)',
+    trailingStopLabel: 'Trailing Stop (Kunci Profit)',
+    stopLossTooltip:
+      'Batas risiko referensi di bawah Area Entry (~1,5x volatilitas ATR) untuk membantu mengukur rasio Risk : Reward sebelum masuk.',
+    trailingStopTooltip:
+      'Karena level ini sudah berada di atas BEP modal bersihmu, level ini berfungsi sebagai Trailing Stop (pengunci profit), bukan cut-loss.',
+    riskRewardLabel: 'Risk : Reward',
+    rrVerdicts: {
+      ATTRACTIVE: 'R:R Menarik',
+      FAIR: 'R:R Cukup',
+      UNFAVORABLE: 'R:R Tipis',
+      UNKNOWN: '',
+    },
+    netAfterFeesLabel: 'bersih potong fee BEI',
+    vsAvgLabel: 'vs avg kamu',
+    userBepLabel: 'BEP Bersih Modalmu (termasuk fee)',
+    anchors: {
+      VALUE_AND_SUPPORT: 'Nilai Wajar + Support',
+      VALUE_DISCOUNT: 'Diskon Nilai Wajar',
+      TECH_SUPPORT: 'Support Teknikal',
+      FV_CONSERVATIVE: 'Harga Wajar Konservatif',
+      FV_MODERATE: 'Harga Wajar Moderat',
+      FV_OPTIMISTIC: 'Harga Wajar Optimistis',
+      PIVOT_R1: 'Resistance (Pivot R1)',
+      HIGH_52W: 'Tertinggi 52 Minggu',
+      ATR_PROJECTION: 'Proyeksi Volatilitas ATR',
+      ATR_STOP_BUFFER: '~1,5x ATR di bawah Entry',
+    },
+    warnings: {
+      RSI_OVERBOUGHT: 'RSI ≥ 70 (Jenuh Beli) — hindari kejar harga (FOMO), tunggu koreksi',
+      LOW_LIQUIDITY_SLIPPAGE:
+        'Likuiditas tipis (ADTV < Rp 500Jt/hari) — rawan slippage/ARB, batas stop-loss bisa sulit tereksekusi',
+      UNFAVORABLE_RR: 'Rasio Risk : Reward ke TP 1 di bawah 1:1.5 — tunggu harga entry lebih bawah',
+      OVERVALUED_TECHNICAL_TARGET:
+        'Harga di atas Nilai Wajar — TP 1 & TP 2 bersifat target resistance teknikal murni',
+      CYCLICAL_PEAK_CAUTION:
+        'Peringatan puncak siklikal aktif — TP 2 membatasi proyeksi laba puncak yang terlalu optimistis',
+      TP1_BELOW_USER_BEP:
+        'TP 1 masih di bawah BEP modalmu — perlakukan TP 1 sebagai area kurangi beban, bukan profit',
+    },
+    sizingTipNotOwned:
+      'Tips eksekusi: Cicil beli bertahap (misal 40% di batas atas Entry, 60% di batas bawah Entry) lalu ambil profit bertahap 50% di TP 1 & 50% di TP 2.',
+    sizingTipOwned:
+      'Tips eksekusi: Pertimbangkan take profit parsial 50% saat menyentuh TP 1, sisanya tahan menuju TP 2 dengan trailing stop.',
+    fromCurrentLabel: 'dari harga kini',
+    fromEntryLabel: 'dari entry',
+    nowMarker: 'Kini',
+    ladderTitle: 'Peta Zona Harga (Fraksi BEI)',
+    guideTitle: 'Panduan Singkat',
+    guidesNotOwned: {
+      IN_ENTRY_ZONE:
+        'Harga saat ini sudah masuk Area Entry referensi. Pertimbangkan cicil beli bertahap (pyramiding) di rentang ini daripada langsung all-in.',
+      WAIT_PULLBACK:
+        'Harga berada di atas Area Entry ideal. Hindari mengejar harga (FOMO) — pertimbangkan pasang antrean beli di Area Entry saat terjadi koreksi.',
+      NEAR_TP:
+        'Harga sudah mendekati atau memasuki area TP 1 sehingga ruang kenaikan lebih sempit. Menunggu koreksi memberikan rasio Risk : Reward yang jauh lebih sehat.',
+      WAIT_CONFIRMATION:
+        'Valuasi terdiskon, tetapi tren teknikal masih melemah (downtrend). Tunggu tanda pembalikan tren atau cicil dalam porsi sangat kecil agar tidak menangkap pisau jatuh.',
+      AVOID_HIGH_RISK:
+        'Peringatan risiko fundamental atau Value Trap aktif. Gunakan angka ini hanya sebagai referensi teknikal dengan manajemen risiko sangat ketat.',
+      INSUFFICIENT_DATA:
+        'Data valuasi maupun teknikal belum cukup lengkap untuk menyusun zona harga referensi.',
+    },
+    guidesOwned: {
+      IN_ENTRY_ZONE:
+        'Harga saat ini berada di Area Entry referensi. Jika tesis masih kuat dan bobot saham di portofolio masih aman, area ini selaras untuk cicil tambah posisi.',
+      WAIT_PULLBACK:
+        'Harga berada di Area Hold (di atas Entry dan masih di bawah TP 1). Pertimbangkan tetap menahan posisi sambil memantau TP 1 sebagai target ambil untung bertahap pertama.',
+      NEAR_TP:
+        'Harga sudah mendekati atau memasuki area Target Profit. Pertimbangkan take profit bertahap di TP 1 / TP 2 atau naikkan trailing stop untuk mengunci keuntungan.',
+      WAIT_CONFIRMATION:
+        'Harga sedang terdiskon namun tren masih turun. Hindari average down agresif sebelum momentum teknikal mulai stabil.',
+      AVOID_HIGH_RISK:
+        'Peringatan risiko fundamental atau Value Trap aktif. Evaluasi kembali tesis investasimu dan jaga batas risiko modal secara disiplin.',
+      INSUFFICIENT_DATA:
+        'Data valuasi maupun teknikal belum cukup lengkap untuk menyusun zona harga referensi.',
+    },
+    simulateEntryBtn: 'Simulasi Cicil Beli',
+    simulateTpBtn: 'Simulasi TP di Simulator',
+    autoFillPlanBtn: 'Isi dari TP 1 & TP 2 Referensi',
+    disclaimer:
+      'Referensi Edukatif (Non-Advisory OJK): Zona harga dihitung otomatis secara matematis dari Harga Wajar Core-3, Support/Resistance, dan volatilitas ATR (fraksi resmi BEI) — bukan ajakan beli/jual.',
+  },
   legal: {
     backToApp: 'Kembali ke Stock-Mate',
     lastUpdated: 'Berlaku sejak: 2026',

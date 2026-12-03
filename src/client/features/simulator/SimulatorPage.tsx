@@ -82,12 +82,20 @@ export function SimulatorPage() {
 
   const requestedTicker = searchParams.get('ticker')?.trim().toUpperCase() || null;
   const requestedId = searchParams.get('stockId');
+  const requestedTabParam = searchParams.get('tab');
+  const initialTab: SimulatorTabMode =
+    requestedTabParam === 'pyramiding' ||
+    requestedTabParam === 'takeProfit' ||
+    requestedTabParam === 'goalSeek' ||
+    requestedTabParam === 'forward'
+      ? requestedTabParam
+      : 'forward';
 
   const [selectedTicker, setSelectedTicker] = useState<string>('');
   const [pickerQuery, setPickerQuery] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [feesOpen, setFeesOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<SimulatorTabMode>('forward');
+  const [activeTab, setActiveTab] = useState<SimulatorTabMode>(initialTab);
   const pickerRef = useRef<HTMLDivElement>(null);
 
   const [buyFeePct, setBuyFeePct] = useState(String(DEFAULT_BUY_FEE_PCT));

@@ -2,6 +2,7 @@ import { Plus, Sparkles, Trash2, Trophy } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { WatchlistItemDto } from '@/shared/contracts';
 import {
+  buildTradePlan,
   ceilToIdxTick,
   simulateTakeProfitLadder,
   type TakeProfitRungInput,
@@ -52,23 +53,62 @@ export function TakeProfitTab({
 
   const buildDefaultRungs = (lotsNum: number, basePrice: number): RungRow[] => {
     const fv = linkedStock.valuation.fairValue;
+    const plan = buildTradePlan({
+      currentPrice: linkedStock.currentPrice,
+      fairValueConservative: fv.conservative,
+      fairValueModerate: fv.moderate,
+      fairValueOptimistic: fv.optimistic,
+      valuationStatus: linkedStock.valuation.valuationStatus,
+      mosPct: linkedStock.valuation.mosPct,
+      valueTrapRiskLevel: linkedStock.valuation.valueTrapShield.riskLevel,
+      valueTrapReasons: linkedStock.valuation.valueTrapShield.warnings,
+      fqsScore: linkedStock.quality.score,
+      technicalPhase: linkedStock.signal.technical.phase,
+      signalRegime: linkedStock.signal.regime,
+      guardrails: linkedStock.signal.guardrails,
+      ema20: linkedStock.technical.ema20,
+      ema50: linkedStock.technical.ema50,
+      sma200: linkedStock.technical.sma200,
+      pivotS1: linkedStock.technical.pivotS1,
+      pivotR1: linkedStock.technical.pivotR1,
+      atr14: linkedStock.technical.atr14,
+      rsi14: linkedStock.technical.rsi14,
+      adtvIdr: linkedStock.fundamentals.adtvIdr,
+      high52w: linkedStock.technical.high52w,
+      low52w: linkedStock.technical.low52w,
+      avgBuyPrice: basePrice,
+    });
+
     const p1 =
-      fv.conservative && fv.conservative > basePrice
-        ? fv.conservative
-        : ceilToIdxTick(basePrice * 1.1);
+      plan.tp1 && plan.tp1.price > basePrice
+        ? plan.tp1.price
+        : fv.conservative && fv.conservative > basePrice
+          ? fv.conservative
+          : ceilToIdxTick(basePrice * 1.1);
     const p2 =
-      fv.moderate && fv.moderate > p1 ? fv.moderate : ceilToIdxTick(basePrice * 1.2);
+      plan.tp2 && plan.tp2.price > p1
+        ? plan.tp2.price
+        : fv.moderate && fv.moderate > p1
+          ? fv.moderate
+          : ceilToIdxTick(p1 * 1.12);
     const p3 =
       fv.optimistic && fv.optimistic > p2
         ? fv.optimistic
-        : ceilToIdxTick(basePrice * 1.35);
+        : ceilToIdxTick(p2 * 1.12);
 
-    const l1 = Math.max(1, Math.floor(lotsNum * 0.3));
+    const l1 = Math.max(1, Math.floor(lotsNum * 0.4));
     const l2 = Math.max(1, Math.floor(lotsNum * 0.4));
-    const l3 = Math.max(1, lotsNum - l1 - l2);
+    const l3 = Math.max(0, lotsNum - l1 - l2);
 
     if (lotsNum < 3) {
-      return [{ id: 'r1', lotsToSell: String(lotsNum), targetSellPrice: String(p2) }];
+      return [{ id: 'r1', lotsToSell: String(lotsNum), targetSellPrice: String(p1) }];
+    }
+
+    if (l3 === 0) {
+      return [
+        { id: 'r1', lotsToSell: String(l1), targetSellPrice: String(p1) },
+        { id: 'r2', lotsToSell: String(lotsNum - l1), targetSellPrice: String(p2) },
+      ];
     }
 
     return [

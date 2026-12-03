@@ -86,7 +86,7 @@ Sederhananya, aplikasi ini membantu investor menjawab 4 pertanyaan utama dalam s
 4. **Detail Saham 4 Tab (`/stocks/:ticker` & `/watchlist/:id`):**
    - **Instan Tanpa Menulis Database:** Membuka `/stocks/:ticker` langsung merender data dari Edge snapshot tanpa menulis ke D1 sampai user benar-benar menyimpan asumsi kustom, posisi beli, atau catatan tesis.
    - **4 Tab Rapi & Label Standar BEI + Tooltip Pemula:**
-     - *Ringkasan*: Kartu keputusan (Status Valuasi, MoS %, Grade FQS, Sinyal Teknikal, Rentang Harga Wajar, Value Trap Shield, dan 1 strip Likuiditas tanpa duplikasi).
+     - *Ringkasan*: Kartu keputusan (Status Valuasi, MoS %, Grade FQS, Sinyal Teknikal), **Rencana Harga Referensi (`TradePlanCard`)** berupa rentang Area Entry, Area Hold, TP 1, TP 2, Batas Risiko (Stop-Loss) & Risk:Reward sesuai fraksi BEI lengkap dengan peta harga visual & tombol langsung ke Simulator, Rentang Harga Wajar, Value Trap Shield, dan 1 strip Likuiditas tanpa duplikasi.
      - *Fundamental & Valuasi*: Rasio standar BEI (`PER`, `PBV`, `ROE`, `DER`, `Dividend Yield`, `PEG`, `EPS`, `BVPS`, `DPS`), slider *What-If* real-time (`Target PER`, `Target PBV`, `Discount Rate`), dan rincian FQS 4 pilar.
      - *Teknikal & Performa*: Performa multi-periode vs IHSG (`Alpha` dengan tooltip), Trend & Momentum Score (`TMS`), `EMA20/EMA50/SMA200`, `RSI 14`, `MACD`, `ADX 14`, `ATR 14`, dan Support/Resistance — semuanya dilokalkan lengkap dengan tooltip pemula.
      - *Posisi & Catatan*: Editor riwayat beli multi-tranche (maks. 20 cicilan, presisi 2 desimal persis seperti Stockbit, misal `Rp 4,825.67`), harga target beli, dan tesis investasi.
