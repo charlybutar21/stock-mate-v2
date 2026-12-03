@@ -1,9 +1,14 @@
-import type { CatalogSummaryDto, MarketStockDto } from '@/shared/contracts';
+import type { CatalogSummaryDto, IhsgBenchmarkDto, MarketStockDto } from '@/shared/contracts';
 import type { IdxStockRecord } from '../domain/watchlist.types';
 import { mapIdxStockToMarketDto } from '../application/watchlist-catalog-use-cases';
-import { extractQualityColumnsFromInput, toBps, toX100 } from '../application/watchlist-use-cases';
+import {
+  extractQualityColumnsFromInput,
+  extractTechnicalPerformanceColumnsFromInput,
+  toBps,
+  toX100,
+} from '../application/watchlist-use-cases';
 
-export const CATALOG_SNAPSHOT_KV_KEY = 'catalog:v4:latest';
+export const CATALOG_SNAPSHOT_KV_KEY = 'catalog:v5:latest';
 export const CATALOG_SNAPSHOT_KV_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days (survives weekends & long IDX holidays)
 const ISOLATE_SNAPSHOT_TTL_MS = 30_000; // 30s hot in-isolate cache
 
@@ -30,6 +35,7 @@ export function marketStockDtoToIdxStockRecord(
     targetPerX100: toX100(f.targetPer),
     targetPbvX100: toX100(f.targetPbv),
     ...extractQualityColumnsFromInput(f),
+    ...extractTechnicalPerformanceColumnsFromInput(item.technical, item.performance),
     source: 'idx_snapshot',
     syncedAt: syncedAtMs,
   };
@@ -41,12 +47,14 @@ export interface CatalogSnapshotPayload {
   syncedAt: string;
   etag: string;
   summary: CatalogSummaryDto;
+  benchmark?: IhsgBenchmarkDto | null;
   items: MarketStockDto[];
 }
 
 export function buildCatalogSnapshot(
   stocks: IdxStockRecord[],
   syncedAtMs: number,
+  benchmark: IhsgBenchmarkDto | null = null,
 ): CatalogSnapshotPayload {
   const items: MarketStockDto[] = stocks.map((stock) =>
     mapIdxStockToMarketDto(stock, [], syncedAtMs),
@@ -62,6 +70,10 @@ export function buildCatalogSnapshot(
     eliteQuality: 0,
     strongQuality: 0,
     primeOpportunities: 0,
+    strongBullish: 0,
+    constructive: 0,
+    neutralSignal: 0,
+    cautionSignal: 0,
     lastSyncedAt: syncedAtMs > 0 ? new Date(syncedAtMs).toISOString() : null,
   };
 
@@ -79,6 +91,10 @@ export function buildCatalogSnapshot(
     if (item.quality.qarpQuadrant === 'PRIME_OPPORTUNITY') {
       summary.primeOpportunities += 1;
     }
+    if (item.signal.regime === 'STRONG_BULLISH') summary.strongBullish += 1;
+    else if (item.signal.regime === 'CONSTRUCTIVE') summary.constructive += 1;
+    else if (item.signal.regime === 'NEUTRAL') summary.neutralSignal += 1;
+    else if (item.signal.regime === 'CAUTION') summary.cautionSignal += 1;
   }
 
   return {
@@ -87,6 +103,7 @@ export function buildCatalogSnapshot(
     syncedAt: new Date(syncedAtMs).toISOString(),
     etag: `W/"cat-${syncedAtMs}-${items.length}"`,
     summary,
+    benchmark,
     items,
   };
 }
@@ -223,8 +240,9 @@ export class CatalogSnapshotStore {
     stocks: IdxStockRecord[],
     syncedAtMs: number,
     kv?: KVNamespace,
+    benchmark: IhsgBenchmarkDto | null = null,
   ): Promise<CatalogSnapshotPayload> {
-    const built = buildCatalogSnapshot(stocks, syncedAtMs);
+    const built = buildCatalogSnapshot(stocks, syncedAtMs, benchmark);
     this.hotSnapshot = {
       payload: built,
       expiresAtMs: Date.now() + ISOLATE_SNAPSHOT_TTL_MS,

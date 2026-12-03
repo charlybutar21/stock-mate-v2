@@ -13,12 +13,14 @@ import { Badge, cn, TermTooltip } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import {
   formatCompactIdr,
+  formatCompactLots,
   formatMultiple,
   formatPercent,
 } from '@/client/lib/formatters';
 import { statusTone } from '@/client/lib/valuationTone';
 import { AddToWatchlistMenu } from '@/client/features/watchlist/AddToWatchlistMenu';
 import { PillarMiniGrid, QualityScoreBadge } from './QualityScoreBadge';
+import { SignalBadge } from './SignalBadge';
 
 interface RadarResultsListProps {
   items: MarketStockDto[];
@@ -83,8 +85,32 @@ export function RadarResultsList({
                     </button>
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted">{item.companyName}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted tabular-nums">
-                    <span>MCap {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-muted tabular-nums">
+                    <span>
+                      {t.watchlist.mcapShort}{' '}
+                      <strong className="font-semibold text-ink/85">
+                        {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}
+                      </strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {t.watchlist.volShort}{' '}
+                      <strong className="font-semibold text-ink/85">
+                        {formatCompactLots(item.technical.volume, lang)}
+                      </strong>
+                    </span>
+                    {item.technical.relativeVolume !== null && (
+                      <span
+                        className={cn(
+                          'rounded px-1 py-0 text-[9px] font-bold',
+                          item.technical.relativeVolume >= 1.5
+                            ? 'bg-brand-50 text-brand-700'
+                            : 'bg-subtle text-muted',
+                        )}
+                      >
+                        {item.technical.relativeVolume.toFixed(1)}x
+                      </span>
+                    )}
                     <span>·</span>
                     <span>ADTV {formatCompactIdr(item.fundamentals.adtvIdr, lang)}</span>
                   </div>
@@ -102,9 +128,10 @@ export function RadarResultsList({
                 </div>
               </div>
 
-              {/* Row 2: Valuation + Trap Badges | FQS Badge */}
+              {/* Row 2: Signal + Valuation + Trap Badges | FQS Badge */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-subtle/40 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <SignalBadge signal={item.signal} compact onClick={() => onOpenDetail(item)} />
                   {mosVal !== null ? (
                     <span
                       className={cn(
@@ -205,31 +232,33 @@ export function RadarResultsList({
 
       {/* Desktop High-Density Table */}
       <div className="hidden w-full overflow-x-auto md:block">
-        <table className="w-full min-w-[960px] table-fixed border-collapse text-left text-sm">
+        <table className="w-full min-w-[1060px] table-fixed border-collapse text-left text-sm">
           <colgroup>
-            <col className="w-[20%]" />
+            <col className="w-[21%]" />
+            <col className="w-[13%]" />
+            <col className="w-[12%]" />
+            <col className="w-[12%]" />
+            <col className="w-[9%]" />
             <col className="w-[14%]" />
-            <col className="w-[14%]" />
-            <col className="w-[10%]" />
-            <col className="w-[18%]" />
-            <col className="w-[14%]" />
-            <col className="w-[10%]" />
+            <col className="w-[11%]" />
+            <col className="w-[8%]" />
           </colgroup>
           <thead>
             <tr className="border-b border-border bg-subtle/70 text-xs font-semibold text-muted">
               <th className="py-3 pr-3 pl-5">{t.radar.colStock}</th>
-              <th className="px-3 py-3 text-right">{t.radar.colPriceFv}</th>
-              <th className="px-3 py-3 text-right">
+              <th className="px-2.5 py-3">{t.radar.colSignal}</th>
+              <th className="px-2.5 py-3 text-right">{t.radar.colPriceFv}</th>
+              <th className="px-2.5 py-3 text-right">
                 <TermTooltip
                   label={t.radar.colValuation}
                   definition={t.glossary.marginOfSafety}
                 />
               </th>
-              <th className="px-3 py-3 text-center">
+              <th className="px-2 py-3 text-center">
                 <TermTooltip label={t.radar.colFqs} definition={t.glossary.fqs} />
               </th>
-              <th className="px-3 py-3">{t.radar.colPillars}</th>
-              <th className="px-3 py-3">{t.radar.colHighlights}</th>
+              <th className="px-2.5 py-3">{t.radar.colPillars}</th>
+              <th className="px-2.5 py-3">{t.radar.colHighlights}</th>
               <th className="py-3 pr-5 pl-2 text-right">{t.radar.colActions}</th>
             </tr>
           </thead>
@@ -272,15 +301,52 @@ export function RadarResultsList({
                     <div className="mt-0.5 truncate text-xs text-muted" title={item.companyName}>
                       {item.companyName}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] text-muted tabular-nums">
-                      <span>MCap {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}</span>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[10px] text-muted tabular-nums">
+                      <span>
+                        {t.watchlist.mcapShort}{' '}
+                        <strong className="font-semibold text-ink/85">
+                          {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}
+                        </strong>
+                      </span>
                       <span>·</span>
-                      <span>ADTV {formatCompactIdr(item.fundamentals.adtvIdr, lang)}</span>
+                      <span>
+                        {t.watchlist.volShort}{' '}
+                        <strong className="font-semibold text-ink/85">
+                          {formatCompactLots(item.technical.volume, lang)}
+                        </strong>
+                      </span>
+                      {item.technical.relativeVolume !== null && (
+                        <span
+                          className={cn(
+                            'rounded px-1 text-[9px] font-bold',
+                            item.technical.relativeVolume >= 1.5
+                              ? 'bg-brand-50 text-brand-700'
+                              : 'bg-subtle text-muted',
+                          )}
+                        >
+                          {item.technical.relativeVolume.toFixed(1)}x
+                        </span>
+                      )}
+                    </div>
+                  </td>
+
+                  {/* Multi-Factor Signal Regime + Technical Context */}
+                  <td className="px-2.5 py-3.5 align-middle">
+                    <div className="flex flex-col items-start gap-1">
+                      <SignalBadge signal={item.signal} onClick={() => onOpenDetail(item)} />
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-muted tabular-nums">
+                        {item.signal.technical.phase !== 'UNKNOWN' && (
+                          <span>{t.detail.phases[item.signal.technical.phase]}</span>
+                        )}
+                        {item.technical.rsi14 !== null && (
+                          <span>RSI {item.technical.rsi14.toFixed(0)}</span>
+                        )}
+                      </div>
                     </div>
                   </td>
 
                   {/* Price / Open / Today Change / Fair Value */}
-                  <td className="px-3 py-3.5 text-right align-middle">
+                  <td className="px-2.5 py-3.5 text-right align-middle">
                     <IntradayPriceCell
                       currentPrice={item.currentPrice}
                       openPrice={item.openPrice}

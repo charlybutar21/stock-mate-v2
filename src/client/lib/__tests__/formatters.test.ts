@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatCompactLots,
   formatIdr,
   formatMultiple,
   formatNumber,
@@ -53,5 +54,14 @@ describe('Stockbit-standard formatters and price input parsing', () => {
     expect(formatStockbitPriceInput('4825.6', true)).toBe('4,825.6');
     expect(formatStockbitPriceInput('4825.67', true)).toBe('4,825.67');
     expect(formatStockbitPriceInput('20000000', false)).toBe('20,000,000');
+  });
+
+  it('formats share volume into compact IDX Lots (1 Lot = 100 shares)', () => {
+    expect(formatCompactLots(18_030_000, 'en')).toBe('180.3K Lot');
+    expect(formatCompactLots(18_030_000, 'id')).toBe('180.3Rb Lot');
+    expect(formatCompactLots(145_000_000, 'en')).toBe('1.45M Lot');
+    expect(formatCompactLots(145_000_000, 'id')).toBe('1.45Jt Lot');
+    expect(formatCompactLots(50_000, 'en')).toBe('500 Lot');
+    expect(formatCompactLots(null)).toBe('-');
   });
 });

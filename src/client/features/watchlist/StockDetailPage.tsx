@@ -14,12 +14,15 @@ import {
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import {
+  buildStockQuickSummary,
+  calculateRadarSignal,
   calculateValuation,
   round2,
   type DerQualityFlag,
   type RoeQualityFlag,
   type ValueTrapRiskLevel,
 } from '@/shared/domain';
+import type { IdxMarketQuoteDto } from '@/shared/contracts';
 import {
   Badge,
   Button,
@@ -33,6 +36,8 @@ import {
 } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import {
+  formatCompactIdr,
+  formatCompactLots,
   formatIdr,
   formatMultiple,
   formatPercent,
@@ -44,10 +49,19 @@ import {
   HoldingTranchesEditor,
   type EditableHoldingRow,
 } from './HoldingTranchesEditor';
+import { PerformanceSection } from './PerformanceSection';
+import { QuickSummaryCard } from './QuickSummaryCard';
 import { StockFormModal } from './StockFormModal';
+import { TechnicalAnalysisSection } from './TechnicalAnalysisSection';
 import { statusTone } from '@/client/lib/valuationTone';
-import { useFetchIdxQuote, useUpdateWatchlistItem, useWatchlistItem } from './useWatchlist';
+import {
+  useCatalogSnapshot,
+  useFetchIdxQuote,
+  useUpdateWatchlistItem,
+  useWatchlistItem,
+} from './useWatchlist';
 import { QualityBreakdownCard } from '@/client/features/radar/QualityBreakdownCard';
+import { SignalBadge, SignalMethodologyModal } from '@/client/features/radar/SignalBadge';
 
 function roeTone(flag: RoeQualityFlag): BadgeTone {
   if (flag === 'STRONG') return 'positive';
@@ -75,10 +89,13 @@ export function StockDetailPage() {
   const { t, lang } = useI18n();
   const { showToast } = useToast();
   const { data: item, isLoading, isError } = useWatchlistItem(id);
+  const { data: catalogSnapshot } = useCatalogSnapshot(true);
   const updateMutation = useUpdateWatchlistItem();
   const fetchQuoteMutation = useFetchIdxQuote();
 
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [syncedQuote, setSyncedQuote] = useState<IdxMarketQuoteDto | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [positionSavedNotice, setPositionSavedNotice] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -125,6 +142,7 @@ export function StockDetailPage() {
     setSyncNotice(null);
     try {
       const quote = await fetchQuoteMutation.mutateAsync(item.ticker);
+      setSyncedQuote(quote);
       const qf = quote.fundamentals;
       // Preserve stored extended FQS metrics when an upstream quote omits optional fields
       const pickOpt = <T,>(val: T | null | undefined, existing: T | null): T | null =>
@@ -217,6 +235,59 @@ export function StockDetailPage() {
     });
   }, [item, targetPer, targetPbv, discountRatePct]);
 
+  const effectiveTechnical = useMemo(() => {
+    if (!item) return null;
+    if (syncedQuote && syncedQuote.ticker === item.ticker && syncedQuote.technical) {
+      return syncedQuote.technical;
+    }
+    return item.technical;
+  }, [item, syncedQuote]);
+
+  const effectivePerformance = useMemo(() => {
+    if (!item) return null;
+    if (syncedQuote && syncedQuote.ticker === item.ticker && syncedQuote.performance) {
+      return syncedQuote.performance;
+    }
+    return item.performance;
+  }, [item, syncedQuote]);
+
+  const liveSignal = useMemo(() => {
+    if (!item || !liveValuation || !effectiveTechnical) return null;
+    return calculateRadarSignal({
+      currentPrice: item.currentPrice,
+      fqsScore: item.quality.score,
+      mosPct: liveValuation.mosPct,
+      valueTrapRiskLevel: liveValuation.valueTrapShield.riskLevel,
+      adtvIdr: item.fundamentals.adtvIdr,
+      technical: {
+        currentPrice: item.currentPrice,
+        ...effectiveTechnical,
+      },
+    });
+  }, [item, liveValuation, effectiveTechnical]);
+
+  const quickSummary = useMemo(() => {
+    if (!item || !liveValuation || !liveSignal || !effectiveTechnical || !effectivePerformance) {
+      return null;
+    }
+    return buildStockQuickSummary({
+      ticker: item.ticker,
+      currentPrice: item.currentPrice,
+      valuation: liveValuation,
+      quality: item.quality,
+      signal: liveSignal,
+      roePct: item.fundamentals.roePct,
+      revenueGrowthPct: item.fundamentals.revenueGrowthPct,
+      adtvIdr: item.fundamentals.adtvIdr,
+      marketCapIdr: item.fundamentals.marketCapIdr,
+      rsi14: effectiveTechnical.rsi14,
+      relativeVolume: effectiveTechnical.relativeVolume,
+      perf1yPct: effectivePerformance.perf1yPct,
+      perfYtdPct: effectivePerformance.perfYtdPct,
+      lang,
+    });
+  }, [item, liveValuation, liveSignal, effectiveTechnical, effectivePerformance, lang]);
+
   const resetWhatIf = () => {
     setDraft({});
     setSavedNotice(false);
@@ -259,7 +330,7 @@ export function StockDetailPage() {
     );
   }
 
-  if (isError || !item || !liveValuation) {
+  if (isError || !item || !liveValuation || !liveSignal || !effectiveTechnical || !effectivePerformance || !quickSummary) {
     return (
       <Card variant="display" className="p-8 text-center">
         <p className="text-sm text-muted">{t.common.unexpectedError}</p>
@@ -314,8 +385,32 @@ export function StockDetailPage() {
         </div>
       </div>
 
+      {/* Section Jump Navigation Bar */}
+      <nav
+        aria-label="Stock analysis sections"
+        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-panel/90 p-2 text-xs shadow-2xs"
+      >
+        {(
+          [
+            ['#summary', t.detail.navSummary],
+            ['#fundamental', t.detail.navFundamental],
+            ['#technical', t.detail.navTechnical],
+            ['#performance', t.detail.navPerformance],
+            ['#position', t.detail.navPosition],
+          ] as const
+        ).map(([href, label]) => (
+          <a
+            key={href}
+            href={href}
+            className="inline-flex h-8 items-center rounded-lg px-3 font-semibold text-muted transition-colors hover:bg-brand-50 hover:text-brand-700"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
+
       {/* GROUP 1: Valuation Summary & Market Ratios (Display / Read-Only) */}
-      <section className="space-y-4 animate-fade-up" aria-label={t.detail.sectionValuation}>
+      <section id="summary" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionValuation}>
         <SectionHeader
           title={t.detail.sectionValuation}
           subtitle={t.detail.sectionValuationSub}
@@ -330,6 +425,7 @@ export function StockDetailPage() {
                 <h1 className="font-mono text-2xl font-bold tracking-tight text-ink">
                   {item.ticker}
                 </h1>
+                <SignalBadge signal={liveSignal} onClick={() => setMethodologyOpen(true)} />
                 <Badge tone="neutral">{t.sectors[item.sector]}</Badge>
                 <Badge tone={statusTone(liveValuation.valuationStatus)}>
                   {t.valuationStatus[liveValuation.valuationStatus]}
@@ -447,6 +543,44 @@ export function StockDetailPage() {
             </div>
           </div>
 
+          {/* Liquidity & Market Size Strip (Market Cap, Volume, Vol Ratio, ADTV) */}
+          <div className="grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-4">
+            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+                {t.detail.marketCapLabel}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+                {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+                {t.detail.volumeLabel}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+                {formatCompactLots(effectiveTechnical.volume, lang)}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+                {t.detail.volRatioLabel}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+                {effectiveTechnical.relativeVolume !== null
+                  ? `${effectiveTechnical.relativeVolume.toFixed(2)}x`
+                  : '-'}
+              </div>
+            </div>
+            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+                {t.detail.adtvLabel}
+              </div>
+              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+                {formatCompactIdr(item.fundamentals.adtvIdr, lang)}
+              </div>
+            </div>
+          </div>
+
           {/* Fair Value Range Bar */}
           <div className="border-t border-border pt-4">
             <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
@@ -513,6 +647,14 @@ export function StockDetailPage() {
           </div>
         </Card>
 
+        {/* Quick Stock Summary + Composite Signal Gauge */}
+        <QuickSummaryCard
+          summary={quickSummary}
+          signal={liveSignal}
+          quality={item.quality}
+          onOpenMethodology={() => setMethodologyOpen(true)}
+        />
+
         {/* Market Ratios Strip (Display-only flat cards) */}
         <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
           <Card variant="display" className="p-4">
@@ -551,7 +693,7 @@ export function StockDetailPage() {
       </section>
 
       {/* GROUP 1B: Fundamental Quality Score (FQS) Breakdown */}
-      <section className="space-y-4 animate-fade-up" aria-label={t.radar.sectionQualityTitle}>
+      <section id="fundamental" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.radar.sectionQualityTitle}>
         <SectionHeader
           title={t.radar.sectionQualityTitle}
           subtitle={t.radar.sectionQualitySub}
@@ -565,8 +707,39 @@ export function StockDetailPage() {
         />
       </section>
 
+      {/* GROUP 1C: Technical Analysis */}
+      <section id="technical" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionTechnical}>
+        <SectionHeader
+          title={t.detail.sectionTechnical}
+          subtitle={t.detail.sectionTechnicalSub}
+          role="calculated"
+          roleLabel={t.common.calculatedTag}
+        />
+        <TechnicalAnalysisSection
+          currentPrice={item.currentPrice}
+          technical={effectiveTechnical}
+          signal={liveSignal}
+        />
+      </section>
+
+      {/* GROUP 1D: Multi-Horizon Price Performance vs IHSG */}
+      <section id="performance" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionPerformance}>
+        <SectionHeader
+          title={t.detail.sectionPerformance}
+          subtitle={t.detail.sectionPerformanceSub}
+          role="calculated"
+          roleLabel={t.common.calculatedTag}
+        />
+        <PerformanceSection
+          ticker={item.ticker}
+          dailyChangePct={item.dailyChangePct}
+          performance={effectivePerformance}
+          benchmark={catalogSnapshot?.benchmark ?? null}
+        />
+      </section>
+
       {/* GROUP 2: My Holding Position (Clearly Marked Editable Card) */}
-      <section className="space-y-4 animate-fade-up" aria-label={t.detail.sectionPosition}>
+      <section id="position" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionPosition}>
         <SectionHeader
           title={t.detail.sectionPosition}
           subtitle={t.detail.sectionPositionSub}
@@ -795,6 +968,11 @@ export function StockDetailPage() {
         open={editModalOpen}
         onClose={() => setEditModalOpen(false)}
         editingItem={item}
+      />
+
+      <SignalMethodologyModal
+        open={methodologyOpen}
+        onClose={() => setMethodologyOpen(false)}
       />
     </div>
   );

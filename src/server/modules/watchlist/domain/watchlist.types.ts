@@ -96,7 +96,33 @@ export interface WatchlistRepository {
   softDelete(id: string, userId: string, deletedAtMs: number): Promise<boolean>;
 }
 
-export interface IdxStockRecord extends QualityMetricColumnsRecord {
+export interface TechnicalPerformanceColumnsRecord {
+  volume: number | null;
+  relativeVolumeX100: number | null;
+  rsi14X100: number | null;
+  macdX100: number | null;
+  macdSignalX100: number | null;
+  ema20: number | null;
+  ema50: number | null;
+  sma200: number | null;
+  atr14: number | null;
+  adx14X100: number | null;
+  high52w: number | null;
+  low52w: number | null;
+  pivotS1: number | null;
+  pivotR1: number | null;
+  tvTechRatingX100: number | null;
+  perf1wBps: number | null;
+  perf1mBps: number | null;
+  perf3mBps: number | null;
+  perf6mBps: number | null;
+  perfYtdBps: number | null;
+  perf1yBps: number | null;
+}
+
+export interface IdxStockRecord
+  extends QualityMetricColumnsRecord,
+    TechnicalPerformanceColumnsRecord {
   ticker: string;
   companyName: string;
   sector: IdxSector;

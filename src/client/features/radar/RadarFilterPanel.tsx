@@ -4,6 +4,7 @@ import type {
   CatalogSortOption,
   QarpQuadrantFilter,
   QualityGradeFilter,
+  SignalRegimeFilter,
   ValuationStatusFilter,
 } from '@/shared/contracts';
 import { IDX_SECTORS, type IdxSector } from '@/shared/domain';
@@ -18,7 +19,14 @@ import {
 } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 
-export type RadarPresetId = 'all' | 'prime' | 'compounders' | 'fortress' | 'garp' | 'custom';
+export type RadarPresetId =
+  | 'all'
+  | 'signal_leaders'
+  | 'prime'
+  | 'compounders'
+  | 'fortress'
+  | 'garp'
+  | 'custom';
 
 export interface RadarFilterState {
   search: string;
@@ -26,6 +34,7 @@ export interface RadarFilterState {
   valuationStatus: ValuationStatusFilter | '';
   qualityGrade: QualityGradeFilter | '';
   qarpQuadrant: QarpQuadrantFilter | '';
+  signalRegime: SignalRegimeFilter | '';
   minMos: string;
   minFqs: string;
   minProfitability: string;
@@ -92,6 +101,7 @@ export function RadarFilterPanel({
           {(
             [
               ['all', t.radar.presetAll],
+              ['signal_leaders', t.radar.presetSignalLeaders],
               ['prime', t.radar.presetPrime],
               ['compounders', t.radar.presetCompounders],
               ['fortress', t.radar.presetFortress],
@@ -168,9 +178,13 @@ export function RadarFilterPanel({
             aria-label="Sort order"
             className="h-10 sm:h-9 text-xs"
           >
+            <option value="signal_desc">{t.radar.sortSignalDesc}</option>
             <option value="fqs_desc">{t.radar.sortFqsDesc}</option>
             <option value="qarp_desc">{t.radar.sortQarpDesc}</option>
             <option value="mos_desc">{t.radar.sortMosDesc}</option>
+            <option value="market_cap_desc">{t.radar.sortMarketCapDesc}</option>
+            <option value="volume_desc">{t.radar.sortVolumeDesc}</option>
+            <option value="perf_1y_desc">{t.radar.sortPerf1yDesc}</option>
             <option value="profitability_desc">{t.radar.sortProfitDesc}</option>
             <option value="growth_desc">{t.radar.sortGrowthDesc}</option>
             <option value="health_desc">{t.radar.sortHealthDesc}</option>
@@ -181,8 +195,51 @@ export function RadarFilterPanel({
         </div>
       </div>
 
-      {/* Row 3: Single Control per Dimension (Quality Grade S-E | Valuation Status) */}
-      <div className="grid grid-cols-1 gap-3.5 border-t border-border/75 pt-3.5 lg:grid-cols-2 lg:gap-5">
+      {/* Row 3: Single Control per Dimension (Signal Status | Quality Grade S-E | Valuation Status) */}
+      <div className="grid grid-cols-1 gap-3.5 border-t border-border/75 pt-3.5 lg:grid-cols-3 lg:gap-4">
+        <div className="space-y-1.5">
+          <span className="block text-[11px] font-semibold tracking-wide text-muted uppercase">
+            {t.radar.signalFilterLabel}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { value: '', label: t.radar.signalAll },
+                { value: 'STRONG_BULLISH', label: t.radar.signalRegimes.STRONG_BULLISH },
+                { value: 'CONSTRUCTIVE', label: t.radar.signalRegimes.CONSTRUCTIVE },
+                { value: 'NEUTRAL', label: t.radar.signalRegimes.NEUTRAL },
+                { value: 'CAUTION', label: t.radar.signalRegimes.CAUTION },
+              ] as const
+            ).map((opt) => {
+              const active = filters.signalRegime === opt.value;
+              return (
+                <button
+                  key={opt.value || 'all'}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onPatchFilters({ signalRegime: opt.value })}
+                  className={cn(
+                    'inline-flex h-8 sm:h-7 items-center rounded-md border px-2 text-xs font-semibold transition-colors cursor-pointer',
+                    active && opt.value === 'STRONG_BULLISH'
+                      ? 'border-positive-600/50 bg-positive-50 text-positive-700'
+                      : active && opt.value === 'CONSTRUCTIVE'
+                        ? 'border-brand-600/50 bg-brand-50 text-brand-700'
+                        : active && opt.value === 'NEUTRAL'
+                          ? 'border-warning-600/50 bg-warning-50 text-warning-700'
+                          : active && opt.value === 'CAUTION'
+                            ? 'border-negative-600/50 bg-negative-50 text-negative-700'
+                            : active
+                              ? 'border-brand-600/50 bg-brand-50 text-brand-700'
+                              : 'border-border bg-display text-muted hover:border-muted/60 hover:text-ink',
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="space-y-1.5">
           <span className="block text-[11px] font-semibold tracking-wide text-muted uppercase">
             {t.watchlist.qualityFilterLabel}

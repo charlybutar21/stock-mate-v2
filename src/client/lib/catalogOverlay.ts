@@ -4,6 +4,7 @@ import type {
   CatalogSortOption,
   CatalogSummaryDto,
   CustomWatchlistGroupDto,
+  IhsgBenchmarkDto,
   MarketStockDto,
   WatchlistItemDto,
 } from '@/shared/contracts';
@@ -17,6 +18,7 @@ export interface CatalogSnapshotResponse {
   syncedAtMs?: number;
   etag?: string;
   summary: CatalogSummaryDto;
+  benchmark?: IhsgBenchmarkDto | null;
   items: MarketStockDto[];
 }
 
@@ -43,6 +45,9 @@ export function mapWatchlistItemToMarket(
     fundamentals: item.fundamentals,
     valuation: item.valuation,
     quality: item.quality,
+    technical: item.technical,
+    performance: item.performance,
+    signal: item.signal,
     customWatchlistIds,
   };
 }
@@ -74,6 +79,7 @@ export type ClientMarketStockFilterQuery = Partial<
     | 'maxMos'
     | 'qualityGrade'
     | 'qarpQuadrant'
+    | 'signalRegime'
     | 'minFqs'
     | 'maxFqs'
     | 'minProfitability'
@@ -122,6 +128,9 @@ export function filterAndSortMarketStocksClient(
   }
   if (query.qarpQuadrant) {
     items = items.filter((item) => item.quality.qarpQuadrant === query.qarpQuadrant);
+  }
+  if (query.signalRegime) {
+    items = items.filter((item) => item.signal.regime === query.signalRegime);
   }
   if (query.minFqs !== undefined) {
     const min = query.minFqs;
@@ -182,6 +191,33 @@ export function filterAndSortMarketStocksClient(
   const sorted = [...items];
 
   sorted.sort((a, b) => {
+    if (sort === 'signal_desc') {
+      const sA = a.signal.score ?? Number.NEGATIVE_INFINITY;
+      const sB = b.signal.score ?? Number.NEGATIVE_INFINITY;
+      if (sB !== sA) return sB - sA;
+      const fqsA = a.quality.score ?? Number.NEGATIVE_INFINITY;
+      const fqsB = b.quality.score ?? Number.NEGATIVE_INFINITY;
+      if (fqsB !== fqsA) return fqsB - fqsA;
+      return a.ticker.localeCompare(b.ticker);
+    }
+    if (sort === 'market_cap_desc') {
+      const mA = a.fundamentals.marketCapIdr ?? Number.NEGATIVE_INFINITY;
+      const mB = b.fundamentals.marketCapIdr ?? Number.NEGATIVE_INFINITY;
+      if (mB !== mA) return mB - mA;
+      return a.ticker.localeCompare(b.ticker);
+    }
+    if (sort === 'volume_desc') {
+      const vA = a.technical.volume ?? Number.NEGATIVE_INFINITY;
+      const vB = b.technical.volume ?? Number.NEGATIVE_INFINITY;
+      if (vB !== vA) return vB - vA;
+      return a.ticker.localeCompare(b.ticker);
+    }
+    if (sort === 'perf_1y_desc') {
+      const pA = a.performance.perf1yPct ?? Number.NEGATIVE_INFINITY;
+      const pB = b.performance.perf1yPct ?? Number.NEGATIVE_INFINITY;
+      if (pB !== pA) return pB - pA;
+      return a.ticker.localeCompare(b.ticker);
+    }
     if (sort === 'fqs_desc') {
       const fqsA = a.quality.score ?? Number.NEGATIVE_INFINITY;
       const fqsB = b.quality.score ?? Number.NEGATIVE_INFINITY;
@@ -321,35 +357,43 @@ export function queryCatalogSnapshot(
   if (personalItems.length === 0 && snapshot.items.length > 0) {
     summary = snapshot.summary;
   } else {
-    summary = {
-      totalStocks: merged.length,
-      undervalued: 0,
-      fairlyValued: 0,
-      overvalued: 0,
-      insufficientData: 0,
-      qualityScored: 0,
-      eliteQuality: 0,
-      strongQuality: 0,
-      primeOpportunities: 0,
-      lastSyncedAt: snapshot.syncedAt ?? snapshot.summary.lastSyncedAt ?? null,
-    };
+      summary = {
+        totalStocks: merged.length,
+        undervalued: 0,
+        fairlyValued: 0,
+        overvalued: 0,
+        insufficientData: 0,
+        qualityScored: 0,
+        eliteQuality: 0,
+        strongQuality: 0,
+        primeOpportunities: 0,
+        strongBullish: 0,
+        constructive: 0,
+        neutralSignal: 0,
+        cautionSignal: 0,
+        lastSyncedAt: snapshot.syncedAt ?? snapshot.summary.lastSyncedAt ?? null,
+      };
 
-    for (const item of merged) {
-      if (item.valuation.valuationStatus === 'UNDERVALUED') summary.undervalued += 1;
-      else if (item.valuation.valuationStatus === 'FAIRLY_VALUED') summary.fairlyValued += 1;
-      else if (item.valuation.valuationStatus === 'OVERVALUED') summary.overvalued += 1;
-      else summary.insufficientData += 1;
+      for (const item of merged) {
+        if (item.valuation.valuationStatus === 'UNDERVALUED') summary.undervalued += 1;
+        else if (item.valuation.valuationStatus === 'FAIRLY_VALUED') summary.fairlyValued += 1;
+        else if (item.valuation.valuationStatus === 'OVERVALUED') summary.overvalued += 1;
+        else summary.insufficientData += 1;
 
-      if (item.quality.score !== null) {
-        summary.qualityScored += 1;
-        if (item.quality.grade === 'S') summary.eliteQuality += 1;
-        else if (item.quality.grade === 'A') summary.strongQuality += 1;
-      }
-      if (item.quality.qarpQuadrant === 'PRIME_OPPORTUNITY') {
-        summary.primeOpportunities += 1;
+        if (item.quality.score !== null) {
+          summary.qualityScored += 1;
+          if (item.quality.grade === 'S') summary.eliteQuality += 1;
+          else if (item.quality.grade === 'A') summary.strongQuality += 1;
+        }
+        if (item.quality.qarpQuadrant === 'PRIME_OPPORTUNITY') {
+          summary.primeOpportunities += 1;
+        }
+        if (item.signal.regime === 'STRONG_BULLISH') summary.strongBullish += 1;
+        else if (item.signal.regime === 'CONSTRUCTIVE') summary.constructive += 1;
+        else if (item.signal.regime === 'NEUTRAL') summary.neutralSignal += 1;
+        else if (item.signal.regime === 'CAUTION') summary.cautionSignal += 1;
       }
     }
-  }
 
   const filtered = filterAndSortMarketStocksClient(merged, query ?? {});
   const pageSize = Math.max(1, Math.min(100, query?.pageSize ?? 25));
@@ -368,5 +412,6 @@ export function queryCatalogSnapshot(
       totalPages,
     },
     summary,
+    benchmark: snapshot.benchmark ?? null,
   };
 }

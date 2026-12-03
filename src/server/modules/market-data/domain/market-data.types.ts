@@ -1,10 +1,11 @@
-import type { IdxMarketQuoteDto } from '@/shared/contracts';
+import type { IdxMarketQuoteDto, IhsgBenchmarkDto } from '@/shared/contracts';
 import { round2, type IdxSector } from '@/shared/domain';
 
 export interface IdxMarketDataProvider {
   fetchIdxQuote(ticker: string): Promise<IdxMarketQuoteDto>;
   fetchIdxQuotesBatch?(tickers: string[]): Promise<Map<string, IdxMarketQuoteDto>>;
   fetchAllIdxStocks?(): Promise<IdxMarketQuoteDto[]>;
+  fetchIhsgBenchmark?(): Promise<IhsgBenchmarkDto | null>;
 }
 
 /**

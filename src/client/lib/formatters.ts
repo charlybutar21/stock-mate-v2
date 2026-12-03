@@ -50,6 +50,22 @@ export function formatCompactIdr(value: number | null | undefined, lang: 'en' | 
   return formatIdr(Math.round(value));
 }
 
+/**
+ * Formats IDX share volume into compact Lots (1 lot = 100 shares), e.g., "180.3K Lot" or "1.45M Lot".
+ */
+export function formatCompactLots(shares: number | null | undefined, lang: 'en' | 'id' = 'en'): string {
+  if (shares === null || shares === undefined || !Number.isFinite(shares) || shares < 0) return '-';
+  const lots = Math.round(shares / 100);
+  const unitB = lang === 'id' ? 'M' : 'B';
+  const unitM = lang === 'id' ? 'Jt' : 'M';
+  const unitK = lang === 'id' ? 'Rb' : 'K';
+
+  if (lots >= 1e9) return `${(lots / 1e9).toFixed(2)}${unitB} Lot`;
+  if (lots >= 1e6) return `${(lots / 1e6).toFixed(2)}${unitM} Lot`;
+  if (lots >= 1e3) return `${(lots / 1e3).toFixed(1)}${unitK} Lot`;
+  return `${formatNumber(lots)} Lot`;
+}
+
 export function formatShortDate(iso: string, lang: 'en' | 'id'): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

@@ -10,6 +10,7 @@ import type {
 } from '@/shared/contracts';
 import {
   calculateFundamentalQuality,
+  calculateRadarSignal,
   calculateValuation,
   computeQarpRankScore,
   DEFAULT_DISCOUNT_RATE_PCT,
@@ -30,7 +31,10 @@ import type {
 } from '../domain/watchlist.types';
 import type { CatalogSnapshotStore } from '../infra/catalog-snapshot-store';
 import {
+  decodePerformanceDto,
+  decodeTechnicalDto,
   extractQualityColumnsFromInput,
+  extractTechnicalPerformanceColumnsFromInput,
   fromBoolInt,
   fromBps,
   fromX100,
@@ -63,6 +67,7 @@ export function quoteToIdxStockRecord(quote: IdxMarketQuoteDto, syncedAt: number
     targetPerX100: toX100(quote.fundamentals.targetPer),
     targetPbvX100: toX100(quote.fundamentals.targetPbv),
     ...extractQualityColumnsFromInput(quote.fundamentals),
+    ...extractTechnicalPerformanceColumnsFromInput(quote.technical, quote.performance),
     source: quote.source,
     syncedAt,
   };
@@ -143,6 +148,20 @@ export function mapIdxStockToMarketDto(
     valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
   });
 
+  const technical = decodeTechnicalDto(stock);
+  const performance = decodePerformanceDto(stock);
+  const signal = calculateRadarSignal({
+    currentPrice: stock.currentPrice,
+    fqsScore: quality.score,
+    mosPct: valuation.mosPct,
+    valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
+    adtvIdr: stock.adtvIdr,
+    technical: {
+      currentPrice: stock.currentPrice,
+      ...technical,
+    },
+  });
+
   const iso = new Date(stock.syncedAt).toISOString();
 
   return {
@@ -198,6 +217,9 @@ export function mapIdxStockToMarketDto(
     },
     valuation,
     quality,
+    technical,
+    performance,
+    signal,
     customWatchlistIds,
   };
 }
@@ -228,6 +250,9 @@ export function mapWatchlistRecordToMarketDto(
     fundamentals: dto.fundamentals,
     valuation: dto.valuation,
     quality: dto.quality,
+    technical: dto.technical,
+    performance: dto.performance,
+    signal: dto.signal,
     customWatchlistIds,
   };
 }
@@ -253,6 +278,7 @@ export type MarketStockFilterQuery = Pick<
   | 'maxMos'
   | 'qualityGrade'
   | 'qarpQuadrant'
+  | 'signalRegime'
   | 'minFqs'
   | 'maxFqs'
   | 'minProfitability'
@@ -304,6 +330,10 @@ export function filterAndSortMarketStocks(
 
   if (query.qarpQuadrant) {
     items = items.filter((item) => item.quality.qarpQuadrant === query.qarpQuadrant);
+  }
+
+  if (query.signalRegime) {
+    items = items.filter((item) => item.signal.regime === query.signalRegime);
   }
 
   if (query.minFqs !== undefined) {
@@ -373,6 +403,33 @@ export function filterAndSortMarketStocks(
   const sorted = [...items];
 
   sorted.sort((a, b) => {
+    if (sort === 'signal_desc') {
+      const sA = a.signal.score ?? Number.NEGATIVE_INFINITY;
+      const sB = b.signal.score ?? Number.NEGATIVE_INFINITY;
+      if (sB !== sA) return sB - sA;
+      const fqsA = a.quality.score ?? Number.NEGATIVE_INFINITY;
+      const fqsB = b.quality.score ?? Number.NEGATIVE_INFINITY;
+      if (fqsB !== fqsA) return fqsB - fqsA;
+      return a.ticker.localeCompare(b.ticker);
+    }
+    if (sort === 'market_cap_desc') {
+      const mA = a.fundamentals.marketCapIdr ?? Number.NEGATIVE_INFINITY;
+      const mB = b.fundamentals.marketCapIdr ?? Number.NEGATIVE_INFINITY;
+      if (mB !== mA) return mB - mA;
+      return a.ticker.localeCompare(b.ticker);
+    }
+    if (sort === 'volume_desc') {
+      const vA = a.technical.volume ?? Number.NEGATIVE_INFINITY;
+      const vB = b.technical.volume ?? Number.NEGATIVE_INFINITY;
+      if (vB !== vA) return vB - vA;
+      return a.ticker.localeCompare(b.ticker);
+    }
+    if (sort === 'perf_1y_desc') {
+      const pA = a.performance.perf1yPct ?? Number.NEGATIVE_INFINITY;
+      const pB = b.performance.perf1yPct ?? Number.NEGATIVE_INFINITY;
+      if (pB !== pA) return pB - pA;
+      return a.ticker.localeCompare(b.ticker);
+    }
     if (sort === 'fqs_desc') {
       const fqsA = a.quality.score ?? Number.NEGATIVE_INFINITY;
       const fqsB = b.quality.score ?? Number.NEGATIVE_INFINITY;
@@ -494,9 +551,14 @@ export class SyncIdxCatalogUseCase {
     options?: SyncIdxCatalogOptions,
   ): Promise<CatalogSyncResponseDto> {
     const now = Date.now();
-    const quotes = this.marketDataProvider.fetchAllIdxStocks
-      ? await this.marketDataProvider.fetchAllIdxStocks()
-      : [];
+    const [quotes, benchmark] = await Promise.all([
+      this.marketDataProvider.fetchAllIdxStocks
+        ? this.marketDataProvider.fetchAllIdxStocks()
+        : Promise.resolve([]),
+      this.marketDataProvider.fetchIhsgBenchmark
+        ? this.marketDataProvider.fetchIhsgBenchmark().catch(() => null)
+        : Promise.resolve(null),
+    ]);
 
     const canSkipD1Write = options?.persistToD1 === false && Boolean(kv) && Boolean(this.snapshotStore);
 
@@ -506,7 +568,7 @@ export class SyncIdxCatalogUseCase {
         await this.catalogRepo.upsertMany(records, now);
       }
       if (this.snapshotStore) {
-        await this.snapshotStore.publishSnapshot(records, now, kv);
+        await this.snapshotStore.publishSnapshot(records, now, kv, benchmark);
       }
     }
 
@@ -658,6 +720,7 @@ export class ListCatalogStocksUseCase {
       if (userRecord) {
         const fallbackQuality: CatalogFallbackRecord = {
           ...extractQualityColumnsFromInput(base.fundamentals),
+          ...extractTechnicalPerformanceColumnsFromInput(base.technical, base.performance),
           openPrice: base.openPrice,
           dailyChange: base.dailyChange,
           dailyChangeBps: toBps(base.dailyChangePct),
@@ -694,6 +757,10 @@ export class ListCatalogStocksUseCase {
         eliteQuality: 0,
         strongQuality: 0,
         primeOpportunities: 0,
+        strongBullish: 0,
+        constructive: 0,
+        neutralSignal: 0,
+        cautionSignal: 0,
         lastSyncedAt: snapshot?.syncedAt ?? null,
       };
 
@@ -711,6 +778,10 @@ export class ListCatalogStocksUseCase {
         if (item.quality.qarpQuadrant === 'PRIME_OPPORTUNITY') {
           summary.primeOpportunities += 1;
         }
+        if (item.signal.regime === 'STRONG_BULLISH') summary.strongBullish += 1;
+        else if (item.signal.regime === 'CONSTRUCTIVE') summary.constructive += 1;
+        else if (item.signal.regime === 'NEUTRAL') summary.neutralSignal += 1;
+        else if (item.signal.regime === 'CAUTION') summary.cautionSignal += 1;
       }
     }
 
@@ -730,6 +801,7 @@ export class ListCatalogStocksUseCase {
         totalPages,
       },
       summary,
+      benchmark: snapshot?.benchmark ?? null,
     };
   }
 }
@@ -840,7 +912,7 @@ export class EnsureWatchlistItemUseCase {
       throw err;
     }
 
-    return { item: mapRecordToDto({ ...record, deletedAt: null }, now), created: true };
+    return { item: mapRecordToDto({ ...record, deletedAt: null }, now, stock), created: true };
   }
 }
 

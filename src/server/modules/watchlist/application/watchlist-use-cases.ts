@@ -1,6 +1,8 @@
 import type {
   CreateWatchlistRequest,
   HoldingTrancheDto,
+  PerformanceDto,
+  TechnicalDto,
   UpdateWatchlistRequest,
   WatchlistItemDto,
   WatchlistQuery,
@@ -8,6 +10,7 @@ import type {
 import {
   aggregateHoldingTranches,
   calculateFundamentalQuality,
+  calculateRadarSignal,
   calculateValuation,
   DEFAULT_DISCOUNT_RATE_PCT,
   DEFAULT_PROJECTION_YEARS,
@@ -20,6 +23,7 @@ import type {
   FundamentalsRecord,
   IdxCatalogRepository,
   QualityMetricColumnsRecord,
+  TechnicalPerformanceColumnsRecord,
   WatchlistItemRecord,
   WatchlistRepository,
 } from '../domain/watchlist.types';
@@ -129,11 +133,76 @@ function parseHoldingTranches(
   return [];
 }
 
-export type CatalogFallbackRecord = QualityMetricColumnsRecord & {
-  openPrice?: number | null;
-  dailyChange?: number | null;
-  dailyChangeBps?: number | null;
-};
+export function extractTechnicalPerformanceColumnsFromInput(
+  tech?: Partial<TechnicalDto> | null,
+  perf?: Partial<PerformanceDto> | null,
+): TechnicalPerformanceColumnsRecord {
+  return {
+    volume: tech?.volume ?? null,
+    relativeVolumeX100: toX100(tech?.relativeVolume),
+    rsi14X100: toX100(tech?.rsi14),
+    macdX100: toX100(tech?.macd),
+    macdSignalX100: toX100(tech?.macdSignal),
+    ema20: tech?.ema20 ?? null,
+    ema50: tech?.ema50 ?? null,
+    sma200: tech?.sma200 ?? null,
+    atr14: tech?.atr14 ?? null,
+    adx14X100: toX100(tech?.adx14),
+    high52w: tech?.high52w ?? null,
+    low52w: tech?.low52w ?? null,
+    pivotS1: tech?.pivotS1 ?? null,
+    pivotR1: tech?.pivotR1 ?? null,
+    tvTechRatingX100: toX100(tech?.tvTechRating),
+    perf1wBps: toBps(perf?.perf1wPct),
+    perf1mBps: toBps(perf?.perf1mPct),
+    perf3mBps: toBps(perf?.perf3mPct),
+    perf6mBps: toBps(perf?.perf6mPct),
+    perfYtdBps: toBps(perf?.perfYtdPct),
+    perf1yBps: toBps(perf?.perf1yPct),
+  };
+}
+
+export function decodeTechnicalDto(
+  rec?: Partial<TechnicalPerformanceColumnsRecord> | null,
+): TechnicalDto {
+  return {
+    volume: rec?.volume ?? null,
+    relativeVolume: fromX100(rec?.relativeVolumeX100 ?? null),
+    rsi14: fromX100(rec?.rsi14X100 ?? null),
+    macd: fromX100(rec?.macdX100 ?? null),
+    macdSignal: fromX100(rec?.macdSignalX100 ?? null),
+    ema20: rec?.ema20 ?? null,
+    ema50: rec?.ema50 ?? null,
+    sma200: rec?.sma200 ?? null,
+    atr14: rec?.atr14 ?? null,
+    adx14: fromX100(rec?.adx14X100 ?? null),
+    high52w: rec?.high52w ?? null,
+    low52w: rec?.low52w ?? null,
+    pivotS1: rec?.pivotS1 ?? null,
+    pivotR1: rec?.pivotR1 ?? null,
+    tvTechRating: fromX100(rec?.tvTechRatingX100 ?? null),
+  };
+}
+
+export function decodePerformanceDto(
+  rec?: Partial<TechnicalPerformanceColumnsRecord> | null,
+): PerformanceDto {
+  return {
+    perf1wPct: fromBps(rec?.perf1wBps ?? null),
+    perf1mPct: fromBps(rec?.perf1mBps ?? null),
+    perf3mPct: fromBps(rec?.perf3mBps ?? null),
+    perf6mPct: fromBps(rec?.perf6mBps ?? null),
+    perfYtdPct: fromBps(rec?.perfYtdBps ?? null),
+    perf1yPct: fromBps(rec?.perf1yBps ?? null),
+  };
+}
+
+export type CatalogFallbackRecord = QualityMetricColumnsRecord &
+  Partial<TechnicalPerformanceColumnsRecord> & {
+    openPrice?: number | null;
+    dailyChange?: number | null;
+    dailyChangeBps?: number | null;
+  };
 
 export function mapRecordToDto(
   record: WatchlistItemRecord,
@@ -228,6 +297,20 @@ export function mapRecordToDto(
     valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
   });
 
+  const technical = decodeTechnicalDto(catalogFallback);
+  const performance = decodePerformanceDto(catalogFallback);
+  const signal = calculateRadarSignal({
+    currentPrice: record.currentPrice,
+    fqsScore: quality.score,
+    mosPct: valuation.mosPct,
+    valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
+    adtvIdr,
+    technical: {
+      currentPrice: record.currentPrice,
+      ...technical,
+    },
+  });
+
   const storedAvgBuyPrice =
     record.avgBuyPriceX100 !== null ? fromX100(record.avgBuyPriceX100) : record.avgBuyPrice;
   const holdingTranches = parseHoldingTranches(
@@ -296,6 +379,9 @@ export function mapRecordToDto(
     },
     valuation,
     quality,
+    technical,
+    performance,
+    signal,
   };
 }
 
@@ -450,7 +536,10 @@ export class CreateWatchlistItemUseCase {
 }
 
 export class UpdateWatchlistItemUseCase {
-  constructor(private readonly repo: WatchlistRepository) {}
+  constructor(
+    private readonly repo: WatchlistRepository,
+    private readonly catalogRepo?: IdxCatalogRepository,
+  ) {}
 
   async execute(
     userId: string,
@@ -570,7 +659,10 @@ export class UpdateWatchlistItemUseCase {
     if (!updated) {
       throw notFoundError('Watchlist item not found.');
     }
-    return mapRecordToDto(updated, now);
+    const catalogFallback = this.catalogRepo
+      ? await this.catalogRepo.findByTicker(updated.ticker)
+      : null;
+    return mapRecordToDto(updated, now, catalogFallback);
   }
 }
 

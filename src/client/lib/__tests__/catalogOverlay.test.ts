@@ -6,6 +6,7 @@ import type {
 } from '@/shared/contracts';
 import {
   calculateFundamentalQuality,
+  calculateRadarSignal,
   calculateValuation,
   type IdxSector,
 } from '@/shared/domain';
@@ -59,6 +60,40 @@ function makeStock(params: {
     adtvIdr: params.adtvIdr ?? 50_000_000_000,
     mosPct: valuation.mosPct,
     valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
+  });
+
+  const technical = {
+    volume: 10_000_000,
+    relativeVolume: 1.2,
+    rsi14: 58,
+    macd: 50,
+    macdSignal: 30,
+    ema20: Math.round(params.price * 0.96),
+    ema50: Math.round(params.price * 0.92),
+    sma200: Math.round(params.price * 0.88),
+    atr14: Math.round(params.price * 0.02),
+    adx14: 26,
+    high52w: Math.round(params.price * 1.15),
+    low52w: Math.round(params.price * 0.75),
+    pivotS1: Math.round(params.price * 0.95),
+    pivotR1: Math.round(params.price * 1.05),
+    tvTechRating: 0.45,
+  };
+  const performance = {
+    perf1wPct: 1.8,
+    perf1mPct: 4.2,
+    perf3mPct: 9.5,
+    perf6mPct: 14.0,
+    perfYtdPct: 11.2,
+    perf1yPct: 22.4,
+  };
+  const signal = calculateRadarSignal({
+    currentPrice: params.price,
+    fqsScore: quality.score,
+    mosPct: valuation.mosPct,
+    valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
+    adtvIdr: params.adtvIdr ?? 50_000_000_000,
+    technical: { currentPrice: params.price, ...technical },
   });
 
   const now = '2026-11-27T00:00:00.000Z';
@@ -115,6 +150,9 @@ function makeStock(params: {
     },
     valuation,
     quality,
+    technical,
+    performance,
+    signal,
     customWatchlistIds: [],
   };
 }
@@ -153,6 +191,10 @@ describe('catalogOverlay client Edge snapshot overlay', () => {
         eliteQuality: 1,
         strongQuality: 0,
         primeOpportunities: 1,
+        strongBullish: 1,
+        constructive: 0,
+        neutralSignal: 1,
+        cautionSignal: 0,
         lastSyncedAt: '2026-11-27T00:00:00.000Z',
       },
       items: [trap, bbca],
@@ -194,5 +236,11 @@ describe('catalogOverlay client Edge snapshot overlay', () => {
       excludeHighRiskTrap: true,
     });
     expect(safeOnly.items.map((i) => i.ticker)).toEqual(['BBCA']);
+
+    const strongSignals = queryCatalogSnapshot(snapshot, [personalItem], groups, {
+      signalRegime: 'STRONG_BULLISH',
+      sort: 'signal_desc',
+    });
+    expect(strongSignals.items.map((i) => i.ticker)).toEqual(['BBCA']);
   });
 });

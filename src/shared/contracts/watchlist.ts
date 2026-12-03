@@ -10,8 +10,11 @@ import {
   type IdxSector,
   type QarpQuadrant,
   type QualityGrade,
+  type RadarSignalRegime,
+  type RadarSignalSummary,
   type ValuationSummary,
 } from '../domain';
+import type { IhsgBenchmarkDto, PerformanceDto, TechnicalDto } from './market-data';
 
 export const MAX_IDX_PRICE = 100_000_000;
 export const MAX_OWNED_LOTS = 100_000_000;
@@ -175,12 +178,24 @@ export const QARP_QUADRANT_FILTERS = [
 ] as const;
 export type QarpQuadrantFilter = (typeof QARP_QUADRANT_FILTERS)[number];
 
+export const SIGNAL_REGIME_FILTERS = [
+  'STRONG_BULLISH',
+  'CONSTRUCTIVE',
+  'NEUTRAL',
+  'CAUTION',
+] as const;
+export type SignalRegimeFilter = (typeof SIGNAL_REGIME_FILTERS)[number];
+
 export const CATALOG_SORT_OPTIONS = [
+  'signal_desc',
   'fqs_desc',
   'fqs_asc',
   'qarp_desc',
   'mos_desc',
   'mos_asc',
+  'market_cap_desc',
+  'volume_desc',
+  'perf_1y_desc',
   'profitability_desc',
   'growth_desc',
   'health_desc',
@@ -242,6 +257,7 @@ export const catalogQuerySchema = z.object({
   maxMos: optionalQueryNumber(-1000, 1000),
   qualityGrade: z.enum(QUALITY_GRADE_FILTERS).optional(),
   qarpQuadrant: z.enum(QARP_QUADRANT_FILTERS).optional(),
+  signalRegime: z.enum(SIGNAL_REGIME_FILTERS).optional(),
   minFqs: optionalQueryNumber(0, 100),
   maxFqs: optionalQueryNumber(0, 100),
   minProfitability: optionalQueryNumber(0, 100),
@@ -349,6 +365,9 @@ export interface WatchlistItemDto {
   fundamentals: FundamentalsDto;
   valuation: ValuationSummary;
   quality: FundamentalQualitySummary;
+  technical: TechnicalDto;
+  performance: PerformanceDto;
+  signal: RadarSignalSummary;
 }
 
 export interface MarketStockDto {
@@ -371,6 +390,9 @@ export interface MarketStockDto {
   fundamentals: FundamentalsDto;
   valuation: ValuationSummary;
   quality: FundamentalQualitySummary;
+  technical: TechnicalDto;
+  performance: PerformanceDto;
+  signal: RadarSignalSummary;
   /** IDs of the current user's custom watchlists containing this ticker */
   customWatchlistIds: string[];
 }
@@ -385,10 +407,14 @@ export interface CatalogSummaryDto {
   eliteQuality: number;
   strongQuality: number;
   primeOpportunities: number;
+  strongBullish: number;
+  constructive: number;
+  neutralSignal: number;
+  cautionSignal: number;
   lastSyncedAt: string | null;
 }
 
-export type { QualityGrade, QarpQuadrant };
+export type { QualityGrade, QarpQuadrant, RadarSignalRegime };
 
 export interface CatalogPaginationDto {
   page: number;
@@ -401,6 +427,7 @@ export interface CatalogResponseDto {
   items: MarketStockDto[];
   pagination: CatalogPaginationDto;
   summary: CatalogSummaryDto;
+  benchmark?: IhsgBenchmarkDto | null;
 }
 
 export interface CustomWatchlistGroupDto {

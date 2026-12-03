@@ -43,6 +43,27 @@ export function hasIdxStockDataChanged(existing: IdxStockRecord, incoming: IdxSt
     existing.fcfPositive !== incoming.fcfPositive ||
     existing.piotroskiFScore !== incoming.piotroskiFScore ||
     existing.altmanZX100 !== incoming.altmanZX100 ||
+    existing.volume !== incoming.volume ||
+    existing.relativeVolumeX100 !== incoming.relativeVolumeX100 ||
+    existing.rsi14X100 !== incoming.rsi14X100 ||
+    existing.macdX100 !== incoming.macdX100 ||
+    existing.macdSignalX100 !== incoming.macdSignalX100 ||
+    existing.ema20 !== incoming.ema20 ||
+    existing.ema50 !== incoming.ema50 ||
+    existing.sma200 !== incoming.sma200 ||
+    existing.atr14 !== incoming.atr14 ||
+    existing.adx14X100 !== incoming.adx14X100 ||
+    existing.high52w !== incoming.high52w ||
+    existing.low52w !== incoming.low52w ||
+    existing.pivotS1 !== incoming.pivotS1 ||
+    existing.pivotR1 !== incoming.pivotR1 ||
+    existing.tvTechRatingX100 !== incoming.tvTechRatingX100 ||
+    existing.perf1wBps !== incoming.perf1wBps ||
+    existing.perf1mBps !== incoming.perf1mBps ||
+    existing.perf3mBps !== incoming.perf3mBps ||
+    existing.perf6mBps !== incoming.perf6mBps ||
+    existing.perfYtdBps !== incoming.perfYtdBps ||
+    existing.perf1yBps !== incoming.perf1yBps ||
     existing.source !== incoming.source
   );
 }
@@ -84,6 +105,27 @@ function mapRow(row: typeof schema.idxStocks.$inferSelect): IdxStockRecord {
     fcfPositive: row.fcfPositive,
     piotroskiFScore: row.piotroskiFScore,
     altmanZX100: row.altmanZX100,
+    volume: row.volume,
+    relativeVolumeX100: row.relativeVolumeX100,
+    rsi14X100: row.rsi14X100,
+    macdX100: row.macdX100,
+    macdSignalX100: row.macdSignalX100,
+    ema20: row.ema20,
+    ema50: row.ema50,
+    sma200: row.sma200,
+    atr14: row.atr14,
+    adx14X100: row.adx14X100,
+    high52w: row.high52w,
+    low52w: row.low52w,
+    pivotS1: row.pivotS1,
+    pivotR1: row.pivotR1,
+    tvTechRatingX100: row.tvTechRatingX100,
+    perf1wBps: row.perf1wBps,
+    perf1mBps: row.perf1mBps,
+    perf3mBps: row.perf3mBps,
+    perf6mBps: row.perf6mBps,
+    perfYtdBps: row.perfYtdBps,
+    perf1yBps: row.perf1yBps,
     source: row.source,
     syncedAt: row.syncedAt,
   };
@@ -125,6 +167,27 @@ function buildUpsertSet(stock: IdxStockRecord) {
     fcfPositive: stock.fcfPositive,
     piotroskiFScore: stock.piotroskiFScore,
     altmanZX100: stock.altmanZX100,
+    volume: stock.volume,
+    relativeVolumeX100: stock.relativeVolumeX100,
+    rsi14X100: stock.rsi14X100,
+    macdX100: stock.macdX100,
+    macdSignalX100: stock.macdSignalX100,
+    ema20: stock.ema20,
+    ema50: stock.ema50,
+    sma200: stock.sma200,
+    atr14: stock.atr14,
+    adx14X100: stock.adx14X100,
+    high52w: stock.high52w,
+    low52w: stock.low52w,
+    pivotS1: stock.pivotS1,
+    pivotR1: stock.pivotR1,
+    tvTechRatingX100: stock.tvTechRatingX100,
+    perf1wBps: stock.perf1wBps,
+    perf1mBps: stock.perf1mBps,
+    perf3mBps: stock.perf3mBps,
+    perf6mBps: stock.perf6mBps,
+    perfYtdBps: stock.perfYtdBps,
+    perf1yBps: stock.perf1yBps,
     source: stock.source,
     syncedAt: stock.syncedAt,
   };

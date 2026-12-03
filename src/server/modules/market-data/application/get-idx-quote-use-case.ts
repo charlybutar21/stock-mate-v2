@@ -1,6 +1,8 @@
 import type { IdxMarketQuoteDto } from '@/shared/contracts';
 import type { IdxCatalogRepository, IdxStockRecord } from '@/server/modules/watchlist/domain/watchlist.types';
 import {
+  decodePerformanceDto,
+  decodeTechnicalDto,
   fromBoolInt,
   fromBps,
   fromX100,
@@ -54,6 +56,8 @@ export function mapIdxStockRecordToQuoteDto(stock: IdxStockRecord): IdxMarketQuo
       piotroskiFScore: stock.piotroskiFScore,
       altmanZScore: fromX100(stock.altmanZX100),
     },
+    technical: decodeTechnicalDto(stock),
+    performance: decodePerformanceDto(stock),
     source: 'idx_catalog',
     fetchedAt: new Date(stock.syncedAt).toISOString(),
   };

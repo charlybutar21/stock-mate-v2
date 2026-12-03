@@ -20,11 +20,18 @@ import {
 import { IntradayPriceCell } from '@/client/components/ui/IntradayPriceCell';
 import { Badge, cn, TermTooltip } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
-import { formatIdr, formatNumber, formatPercent } from '@/client/lib/formatters';
+import {
+  formatCompactIdr,
+  formatCompactLots,
+  formatIdr,
+  formatNumber,
+  formatPercent,
+} from '@/client/lib/formatters';
 import { useCalcMode } from '@/client/lib/useCalcMode';
 import { MASKED_IDR, MASKED_LOTS } from '@/client/lib/usePrivacy';
 import { statusTone } from '@/client/lib/valuationTone';
 import { QualityScoreBadge } from '@/client/features/radar/QualityScoreBadge';
+import { SignalBadge } from '@/client/features/radar/SignalBadge';
 import { AddToWatchlistMenu } from './AddToWatchlistMenu';
 
 export interface MarketStockTableProps {
@@ -58,7 +65,7 @@ export function MarketStockTable({
   onRemoveFromCustom,
   onCreateWatchlistWithTicker,
 }: MarketStockTableProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { calcMode, isBrokerGross } = useCalcMode();
 
   return (
@@ -107,6 +114,33 @@ export function MarketStockTable({
                     )}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted">{item.companyName}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-muted tabular-nums">
+                    <span>
+                      {t.watchlist.mcapShort}{' '}
+                      <strong className="font-semibold text-ink/85">
+                        {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}
+                      </strong>
+                    </span>
+                    <span>·</span>
+                    <span>
+                      {t.watchlist.volShort}{' '}
+                      <strong className="font-semibold text-ink/85">
+                        {formatCompactLots(item.technical.volume, lang)}
+                      </strong>
+                    </span>
+                    {item.technical.relativeVolume !== null && (
+                      <span
+                        className={cn(
+                          'rounded px-1 text-[9px] font-bold',
+                          item.technical.relativeVolume >= 1.5
+                            ? 'bg-brand-50 text-brand-700'
+                            : 'bg-subtle text-muted',
+                        )}
+                      >
+                        {item.technical.relativeVolume.toFixed(1)}x
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => onToggleSector(isSectorActive ? '' : item.sector)}
@@ -133,9 +167,10 @@ export function MarketStockTable({
                 </div>
               </div>
 
-              {/* Row 2: Discount (MoS) + Valuation & Trap Badges (left) | Quality Badge (right) */}
+              {/* Row 2: Signal + Discount (MoS) + Valuation & Trap Badges (left) | Quality Badge (right) */}
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-subtle/40 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <SignalBadge signal={item.signal} compact onClick={() => onOpenDetail(item)} />
                   {mosVal !== null ? (
                     <span
                       className={cn(
@@ -298,29 +333,31 @@ export function MarketStockTable({
 
       {/* Desktop High-Density Table */}
       <div className="hidden w-full overflow-x-auto md:block">
-        <table className="w-full min-w-[940px] table-fixed border-collapse text-left text-sm">
+        <table className="w-full min-w-[1060px] table-fixed border-collapse text-left text-sm">
           <colgroup>
-            <col className="w-[18%]" />
-            <col className="w-[12%]" />
-            <col className="w-[12%]" />
-            <col className="w-[10%]" />
-            <col className="w-[14%]" />
-            <col className="w-[9%]" />
-            <col className="w-[14%]" />
+            <col className="w-[17%]" />
             <col className="w-[11%]" />
+            <col className="w-[12%]" />
+            <col className="w-[11%]" />
+            <col className="w-[9%]" />
+            <col className="w-[12%]" />
+            <col className="w-[8%]" />
+            <col className="w-[11%]" />
+            <col className="w-[9%]" />
           </colgroup>
           <thead>
             <tr className="border-b border-border bg-subtle/70 text-xs font-semibold text-muted">
               <th className="py-3 pr-3 pl-5">{t.watchlist.colTicker}</th>
-              <th className="px-3 py-3">{t.watchlist.colSector}</th>
-              <th className="px-3 py-3 text-right">{t.watchlist.colPrice}</th>
-              <th className="px-3 py-3 text-right">
+              <th className="px-2.5 py-3">{t.watchlist.colSector}</th>
+              <th className="px-2.5 py-3 text-right">{t.watchlist.colLiquidity}</th>
+              <th className="px-2.5 py-3 text-right">{t.watchlist.colPrice}</th>
+              <th className="px-2.5 py-3 text-right">
                 <TermTooltip
                   label={t.watchlist.colFairValue}
                   definition={t.glossary.fairValueMedian}
                 />
               </th>
-              <th className="px-3 py-3 text-right">
+              <th className="px-2.5 py-3 text-right">
                 <TermTooltip
                   label={t.watchlist.colMos}
                   definition={t.glossary.marginOfSafety}
@@ -329,7 +366,7 @@ export function MarketStockTable({
               <th className="px-2 py-3 text-center">
                 <TermTooltip label={t.watchlist.colQuality} definition={t.glossary.fqs} />
               </th>
-              <th className="px-3 py-3 text-right">
+              <th className="px-2.5 py-3 text-right">
                 <TermTooltip
                   label={t.watchlist.colPosition}
                   definition={
@@ -398,28 +435,55 @@ export function MarketStockTable({
                   </td>
 
                   {/* IDX Sector Column (Clickable Quick Filter) */}
-                  <td className="px-3 py-3.5 align-middle">
-                    <button
-                      type="button"
-                      onClick={() => onToggleSector(isSectorActive ? '' : item.sector)}
-                      title={
-                        isSectorActive
-                          ? t.watchlist.clearSectorFilter
-                          : t.watchlist.filterSectorHint
-                      }
-                      className={cn(
-                        'inline-flex max-w-full items-center rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
-                        isSectorActive
-                          ? 'border-brand-600/45 bg-brand-50 text-brand-700'
-                          : 'border-border bg-subtle/75 text-ink/85 hover:border-brand-600/40 hover:bg-brand-50/60 hover:text-brand-700',
-                      )}
-                    >
-                      <span className="truncate">{t.sectors[item.sector]}</span>
-                    </button>
+                  <td className="px-2.5 py-3.5 align-middle">
+                    <div className="flex flex-col items-start gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onToggleSector(isSectorActive ? '' : item.sector)}
+                        title={
+                          isSectorActive
+                            ? t.watchlist.clearSectorFilter
+                            : t.watchlist.filterSectorHint
+                        }
+                        className={cn(
+                          'inline-flex max-w-full items-center rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer',
+                          isSectorActive
+                            ? 'border-brand-600/45 bg-brand-50 text-brand-700'
+                            : 'border-border bg-subtle/75 text-ink/85 hover:border-brand-600/40 hover:bg-brand-50/60 hover:text-brand-700',
+                        )}
+                      >
+                        <span className="truncate">{t.sectors[item.sector]}</span>
+                      </button>
+                      <SignalBadge signal={item.signal} compact onClick={() => onOpenDetail(item)} />
+                    </div>
+                  </td>
+
+                  {/* Market Cap & Session Volume */}
+                  <td className="px-2.5 py-3.5 text-right align-middle">
+                    <div className="flex flex-col items-end gap-0.5 font-mono tabular-nums">
+                      <span className="text-xs font-semibold text-ink whitespace-nowrap">
+                        {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}
+                      </span>
+                      <div className="flex items-center justify-end gap-1 text-[10px] text-muted whitespace-nowrap">
+                        <span>{formatCompactLots(item.technical.volume, lang)}</span>
+                        {item.technical.relativeVolume !== null && (
+                          <span
+                            className={cn(
+                              'rounded px-1 text-[9px] font-bold',
+                              item.technical.relativeVolume >= 1.5
+                                ? 'bg-brand-50 text-brand-700'
+                                : 'bg-subtle text-muted',
+                            )}
+                          >
+                            {item.technical.relativeVolume.toFixed(1)}x
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </td>
 
                   {/* Current Price + Today's Change + Open Price */}
-                  <td className="px-3 py-3.5 text-right align-middle">
+                  <td className="px-2.5 py-3.5 text-right align-middle">
                     <IntradayPriceCell
                       currentPrice={item.currentPrice}
                       openPrice={item.openPrice}

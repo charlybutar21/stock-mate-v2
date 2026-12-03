@@ -136,8 +136,12 @@ export function WatchlistFilterToolbar({
             aria-label="Sort stocks"
           >
             <option value="mos_desc">{t.watchlist.sortMosDesc}</option>
+            <option value="signal_desc">{t.watchlist.sortSignalDesc}</option>
             <option value="fqs_desc">{t.radar.sortFqsDesc}</option>
             <option value="qarp_desc">{t.radar.sortQarpDesc}</option>
+            <option value="market_cap_desc">{t.watchlist.sortMarketCapDesc}</option>
+            <option value="volume_desc">{t.watchlist.sortVolumeDesc}</option>
+            <option value="perf_1y_desc">{t.watchlist.sortPerf1yDesc}</option>
             <option value="mos_asc">{t.watchlist.sortMosAsc}</option>
             <option value="ticker_asc">{t.watchlist.sortTickerAsc}</option>
             <option value="ticker_desc">{t.watchlist.sortTickerDesc}</option>

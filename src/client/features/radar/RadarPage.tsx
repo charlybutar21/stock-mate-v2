@@ -4,9 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  HelpCircle,
   Radar as RadarIcon,
   RotateCcw,
   Sparkles,
+  TrendingDown,
+  TrendingUp,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -38,6 +41,7 @@ import {
   type RadarPresetId,
 } from './RadarFilterPanel';
 import { RadarResultsList } from './RadarResultsList';
+import { SignalBadge, SignalMethodologyModal } from './SignalBadge';
 
 const DEFAULT_RADAR_FILTERS: RadarFilterState = {
   search: '',
@@ -45,6 +49,7 @@ const DEFAULT_RADAR_FILTERS: RadarFilterState = {
   valuationStatus: '',
   qualityGrade: '',
   qarpQuadrant: '',
+  signalRegime: '',
   minMos: '',
   minFqs: '',
   minProfitability: '',
@@ -54,11 +59,18 @@ const DEFAULT_RADAR_FILTERS: RadarFilterState = {
   minAdtvBillion: '',
   minPiotroski: '',
   excludeHighRiskTrap: false,
-  sort: 'fqs_desc',
+  sort: 'signal_desc',
 };
 
 const PRESET_FILTERS: Record<Exclude<RadarPresetId, 'custom'>, Partial<RadarFilterState>> = {
   all: { ...DEFAULT_RADAR_FILTERS },
+  signal_leaders: {
+    ...DEFAULT_RADAR_FILTERS,
+    signalRegime: 'STRONG_BULLISH',
+    minAdtvBillion: '1',
+    excludeHighRiskTrap: true,
+    sort: 'signal_desc',
+  },
   prime: {
     ...DEFAULT_RADAR_FILTERS,
     minMos: '20',
@@ -117,6 +129,7 @@ export function RadarPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [xrayStock, setXrayStock] = useState<MarketStockDto | null>(null);
+  const [methodologyOpen, setMethodologyOpen] = useState(false);
   const [openingTicker, setOpeningTicker] = useState<string | null>(null);
   const [createGroupSeedTicker, setCreateGroupSeedTicker] = useState<string | null>(null);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
@@ -129,6 +142,7 @@ export function RadarPage() {
     valuationStatus: filters.valuationStatus || undefined,
     qualityGrade: filters.qualityGrade || undefined,
     qarpQuadrant: filters.qarpQuadrant || undefined,
+    signalRegime: filters.signalRegime || undefined,
     minMos: parseOptionalNumber(filters.minMos),
     minFqs: parseOptionalNumber(filters.minFqs),
     minProfitability: parseOptionalNumber(filters.minProfitability),
@@ -182,6 +196,7 @@ export function RadarPage() {
         filters.valuationStatus ||
         filters.qualityGrade ||
         filters.qarpQuadrant ||
+        filters.signalRegime ||
         filters.excludeHighRiskTrap ||
         activeAdvancedCount > 0,
     );
@@ -244,6 +259,15 @@ export function RadarPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setMethodologyOpen(true)}
+            className="h-7 text-xs"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
+            {t.radar.signalMethodologyBtn}
+          </Button>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-positive-600/30 bg-positive-50 px-2.5 py-1 text-[11px] font-semibold text-positive-700">
             <span className="h-1.5 w-1.5 rounded-full bg-positive-600" aria-hidden="true" />
             {t.common.autoSyncBadge}
@@ -257,115 +281,189 @@ export function RadarPage() {
         </div>
       </div>
 
-      {/* KPI Quick-Filter Strip */}
+      {/* Compliant Multi-Factor Signal Summary Cards (Clickable Quick Filters) */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <button
           type="button"
-          onClick={resetAll}
-          aria-pressed={!hasAnyFilter}
+          onClick={() =>
+            patchFilters({
+              signalRegime: filters.signalRegime === 'STRONG_BULLISH' ? '' : 'STRONG_BULLISH',
+              sort: 'signal_desc',
+            })
+          }
+          aria-pressed={filters.signalRegime === 'STRONG_BULLISH'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            !hasAnyFilter
-              ? 'border-brand-600/50 bg-brand-50/60 shadow-xs'
-              : 'border-border bg-panel hover:border-brand-600/35 hover:bg-subtle/40',
-          )}
-        >
-          <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-            {t.radar.kpiTotal}
-          </div>
-          <div className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
-            {summary ? summary.totalStocks : '–'}
-          </div>
-          <div className="mt-1 text-[11px] text-muted">
-            {summary ? `${summary.qualityScored} FQS` : ''}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setPreset('custom');
-            setFilters({
-              ...DEFAULT_RADAR_FILTERS,
-              qarpQuadrant: 'PRIME_OPPORTUNITY',
-              sort: 'qarp_desc',
-            });
-            setPage(1);
-          }}
-          aria-pressed={filters.qarpQuadrant === 'PRIME_OPPORTUNITY'}
-          className={cn(
-            'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.qarpQuadrant === 'PRIME_OPPORTUNITY'
-              ? 'border-positive-600/50 bg-positive-50/70 shadow-xs'
+            filters.signalRegime === 'STRONG_BULLISH'
+              ? 'border-positive-600/55 bg-positive-50/75 shadow-xs'
               : 'border-border bg-panel hover:border-positive-600/40 hover:bg-positive-50/30',
           )}
         >
           <div className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-positive-700 uppercase">
-            <Sparkles className="h-3 w-3" aria-hidden="true" />
-            {t.radar.kpiPrime}
+            <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.radar.signalRegimes.STRONG_BULLISH}
           </div>
           <div className="mt-1 font-mono text-2xl font-bold text-positive-700 tabular-nums">
-            {summary ? summary.primeOpportunities : '–'}
+            {summary ? summary.strongBullish : '–'}
           </div>
-          <div className="mt-1 truncate text-[11px] text-muted">{t.radar.kpiPrimeHint}</div>
+          <div className="mt-1 truncate text-[11px] text-muted">
+            {t.radar.signalRegimeHints.STRONG_BULLISH}
+          </div>
         </button>
 
         <button
           type="button"
-          onClick={() => {
-            setPreset('custom');
-            setFilters({
-              ...DEFAULT_RADAR_FILTERS,
-              qualityGrade: 'S',
-              sort: 'fqs_desc',
-            });
-            setPage(1);
-          }}
-          aria-pressed={filters.qualityGrade === 'S'}
+          onClick={() =>
+            patchFilters({
+              signalRegime: filters.signalRegime === 'CONSTRUCTIVE' ? '' : 'CONSTRUCTIVE',
+              sort: 'signal_desc',
+            })
+          }
+          aria-pressed={filters.signalRegime === 'CONSTRUCTIVE'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.qualityGrade === 'S'
-              ? 'border-positive-600/50 bg-positive-50/60 shadow-xs'
-              : 'border-border bg-panel hover:border-positive-600/35 hover:bg-subtle/40',
+            filters.signalRegime === 'CONSTRUCTIVE'
+              ? 'border-brand-600/55 bg-brand-50/75 shadow-xs'
+              : 'border-border bg-panel hover:border-brand-600/40 hover:bg-brand-50/30',
           )}
         >
-          <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-            {t.radar.kpiElite}
+          <div className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-brand-700 uppercase">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.radar.signalRegimes.CONSTRUCTIVE}
           </div>
-          <div className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
-            {summary ? summary.eliteQuality : '–'}
+          <div className="mt-1 font-mono text-2xl font-bold text-brand-700 tabular-nums">
+            {summary ? summary.constructive : '–'}
           </div>
-          <div className="mt-1 text-[11px] text-muted">{t.radar.kpiEliteHint}</div>
+          <div className="mt-1 truncate text-[11px] text-muted">
+            {t.radar.signalRegimeHints.CONSTRUCTIVE}
+          </div>
         </button>
 
         <button
           type="button"
-          onClick={() => {
-            setPreset('custom');
-            setFilters({
-              ...DEFAULT_RADAR_FILTERS,
-              qualityGrade: 'A',
-              sort: 'fqs_desc',
-            });
-            setPage(1);
-          }}
-          aria-pressed={filters.qualityGrade === 'A'}
+          onClick={() =>
+            patchFilters({
+              signalRegime: filters.signalRegime === 'NEUTRAL' ? '' : 'NEUTRAL',
+              sort: 'signal_desc',
+            })
+          }
+          aria-pressed={filters.signalRegime === 'NEUTRAL'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.qualityGrade === 'A'
-              ? 'border-brand-600/50 bg-brand-50/60 shadow-xs'
-              : 'border-border bg-panel hover:border-brand-600/35 hover:bg-subtle/40',
+            filters.signalRegime === 'NEUTRAL'
+              ? 'border-warning-600/55 bg-warning-50/75 shadow-xs'
+              : 'border-border bg-panel hover:border-warning-600/40 hover:bg-warning-50/30',
           )}
         >
-          <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-            {t.radar.kpiStrong}
+          <div className="text-[11px] font-semibold tracking-wide text-warning-700 uppercase">
+            {t.radar.signalRegimes.NEUTRAL}
           </div>
           <div className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
-            {summary ? summary.strongQuality : '–'}
+            {summary ? summary.neutralSignal : '–'}
           </div>
-          <div className="mt-1 text-[11px] text-muted">{t.radar.kpiStrongHint}</div>
+          <div className="mt-1 truncate text-[11px] text-muted">
+            {t.radar.signalRegimeHints.NEUTRAL}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            patchFilters({
+              signalRegime: filters.signalRegime === 'CAUTION' ? '' : 'CAUTION',
+              sort: 'signal_desc',
+            })
+          }
+          aria-pressed={filters.signalRegime === 'CAUTION'}
+          className={cn(
+            'rounded-xl border p-4 text-left transition-all cursor-pointer',
+            filters.signalRegime === 'CAUTION'
+              ? 'border-negative-600/55 bg-negative-50/75 shadow-xs'
+              : 'border-border bg-panel hover:border-negative-600/40 hover:bg-negative-50/30',
+          )}
+        >
+          <div className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-negative-600 uppercase">
+            <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
+            {t.radar.signalRegimes.CAUTION}
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold text-negative-600 tabular-nums">
+            {summary ? summary.cautionSignal : '–'}
+          </div>
+          <div className="mt-1 truncate text-[11px] text-muted">
+            {t.radar.signalRegimeHints.CAUTION}
+          </div>
         </button>
       </div>
+
+      {/* Compact Universe & Quality Quick Stats Bar */}
+      {summary && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={resetAll}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 font-medium text-muted transition-colors hover:border-brand-600/40 hover:text-ink cursor-pointer"
+          >
+            <span>{t.radar.kpiTotal}:</span>
+            <strong className="font-mono text-ink tabular-nums">{summary.totalStocks}</strong>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPreset('custom');
+              setFilters({
+                ...DEFAULT_RADAR_FILTERS,
+                qarpQuadrant: 'PRIME_OPPORTUNITY',
+                sort: 'qarp_desc',
+              });
+              setPage(1);
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer',
+              filters.qarpQuadrant === 'PRIME_OPPORTUNITY'
+                ? 'border-positive-600/50 bg-positive-50 text-positive-700'
+                : 'border-border bg-panel text-muted hover:border-positive-600/40 hover:text-positive-700',
+            )}
+          >
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span>{t.radar.kpiPrime}:</span>
+            <strong className="font-mono tabular-nums">{summary.primeOpportunities}</strong>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPreset('custom');
+              setFilters({ ...DEFAULT_RADAR_FILTERS, qualityGrade: 'S', sort: 'fqs_desc' });
+              setPage(1);
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer',
+              filters.qualityGrade === 'S'
+                ? 'border-positive-600/50 bg-positive-50 text-positive-700'
+                : 'border-border bg-panel text-muted hover:border-positive-600/40 hover:text-ink',
+            )}
+          >
+            <span>{t.radar.kpiElite}:</span>
+            <strong className="font-mono text-ink tabular-nums">{summary.eliteQuality}</strong>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPreset('custom');
+              setFilters({ ...DEFAULT_RADAR_FILTERS, qualityGrade: 'A', sort: 'fqs_desc' });
+              setPage(1);
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer',
+              filters.qualityGrade === 'A'
+                ? 'border-brand-600/50 bg-brand-50 text-brand-700'
+                : 'border-border bg-panel text-muted hover:border-brand-600/40 hover:text-ink',
+            )}
+          >
+            <span>{t.radar.kpiStrong}:</span>
+            <strong className="font-mono text-ink tabular-nums">{summary.strongQuality}</strong>
+          </button>
+        </div>
+      )}
 
       {/* Smart Presets & Filter Bar */}
       <RadarFilterPanel
@@ -497,6 +595,7 @@ export function RadarPage() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-lg font-bold text-ink">{xrayStock.ticker}</span>
+                  <SignalBadge signal={xrayStock.signal} />
                   <Badge tone="neutral">{t.sectors[xrayStock.sector]}</Badge>
                   <Badge tone={statusTone(xrayStock.valuation.valuationStatus)}>
                     {t.valuationStatus[xrayStock.valuation.valuationStatus]}
@@ -551,6 +650,11 @@ export function RadarPage() {
           setCreateGroupSeedTicker(null);
         }}
         initialTicker={createGroupSeedTicker}
+      />
+
+      <SignalMethodologyModal
+        open={methodologyOpen}
+        onClose={() => setMethodologyOpen(false)}
       />
     </div>
   );

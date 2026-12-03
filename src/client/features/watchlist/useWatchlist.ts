@@ -30,6 +30,7 @@ function buildCatalogQueryString(query?: Partial<CatalogQuery>): string {
   if (query?.maxMos !== undefined) params.set('maxMos', String(query.maxMos));
   if (query?.qualityGrade) params.set('qualityGrade', query.qualityGrade);
   if (query?.qarpQuadrant) params.set('qarpQuadrant', query.qarpQuadrant);
+  if (query?.signalRegime) params.set('signalRegime', query.signalRegime);
   if (query?.minFqs !== undefined) params.set('minFqs', String(query.minFqs));
   if (query?.maxFqs !== undefined) params.set('maxFqs', String(query.maxFqs));
   if (query?.minProfitability !== undefined) {

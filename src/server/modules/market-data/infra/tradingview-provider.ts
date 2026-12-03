@@ -1,4 +1,4 @@
-import type { IdxMarketQuoteDto } from '@/shared/contracts';
+import type { IdxMarketQuoteDto, IhsgBenchmarkDto } from '@/shared/contracts';
 import { MIN_IDX_PRICE, round2 } from '@/shared/domain';
 import { BoundedTtlCache } from '@/server/shared/cache/bounded-ttl-cache';
 import { AppError, notFoundError } from '@/server/shared/http/problem';
@@ -52,6 +52,39 @@ const TV_COLUMNS = [
   'change_abs',
   'change',
   'industry',
+  // Volume, technical indicators & multi-horizon performance (appended at index 33..53)
+  'volume',
+  'relative_volume_10d_calc',
+  'RSI',
+  'MACD.macd',
+  'MACD.signal',
+  'EMA20',
+  'EMA50',
+  'SMA200',
+  'ATR',
+  'ADX',
+  'price_52_week_high',
+  'price_52_week_low',
+  'Pivot.M.Classic.S1',
+  'Pivot.M.Classic.R1',
+  'Recommend.All',
+  'Perf.W',
+  'Perf.1M',
+  'Perf.3M',
+  'Perf.6M',
+  'Perf.YTD',
+  'Perf.Y',
+] as const;
+
+const TV_IHSG_BENCHMARK_COLUMNS = [
+  'close',
+  'change',
+  'Perf.W',
+  'Perf.1M',
+  'Perf.3M',
+  'Perf.6M',
+  'Perf.YTD',
+  'Perf.Y',
 ] as const;
 
 interface TradingViewScanResponse {
@@ -124,6 +157,27 @@ export function parseTradingViewRowToDto(
     rawChangeAbs,
     rawChangePct,
     rawIndustry,
+    rawVolume,
+    rawRelVolume,
+    rawRsi14,
+    rawMacd,
+    rawMacdSignal,
+    rawEma20,
+    rawEma50,
+    rawSma200,
+    rawAtr14,
+    rawAdx14,
+    rawHigh52w,
+    rawLow52w,
+    rawPivotS1,
+    rawPivotR1,
+    rawTvTechRating,
+    rawPerf1w,
+    rawPerf1m,
+    rawPerf3m,
+    rawPerf6m,
+    rawPerfYtd,
+    rawPerf1y,
   ] = row.d;
 
   const tickerFromSymbol = row.s.replace(/^IDX:/i, '').trim().toUpperCase();
@@ -176,6 +230,32 @@ export function parseTradingViewRowToDto(
   const openVal = asFinite(rawOpen);
   const changeAbsVal = asFinite(rawChangeAbs);
   const changePctVal = asFinite(rawChangePct);
+
+  const volumeVal = asFinite(rawVolume);
+  const relVolumeVal = asFinite(rawRelVolume);
+  const rsi14Val = asFinite(rawRsi14);
+  const macdVal = asFinite(rawMacd);
+  const macdSignalVal = asFinite(rawMacdSignal);
+  const ema20Val = asFinite(rawEma20);
+  const ema50Val = asFinite(rawEma50);
+  const sma200Val = asFinite(rawSma200);
+  const atr14Val = asFinite(rawAtr14);
+  const adx14Val = asFinite(rawAdx14);
+  const high52wVal = asFinite(rawHigh52w);
+  const low52wVal = asFinite(rawLow52w);
+  const pivotS1Val = asFinite(rawPivotS1);
+  const pivotR1Val = asFinite(rawPivotR1);
+  const tvTechRatingVal = asFinite(rawTvTechRating);
+  const perf1wVal = asFinite(rawPerf1w);
+  const perf1mVal = asFinite(rawPerf1m);
+  const perf3mVal = asFinite(rawPerf3m);
+  const perf6mVal = asFinite(rawPerf6m);
+  const perfYtdVal = asFinite(rawPerfYtd);
+  const perf1yVal = asFinite(rawPerf1y);
+
+  const safePriceInt = (v: number | null) =>
+    v !== null && v > 0 ? Math.max(MIN_IDX_PRICE, Math.round(v)) : null;
+  const safePerfPct = (v: number | null) => (v !== null ? round2(clamp(v, -100, 10_000)) : null);
 
   const openPrice =
     openVal !== null && openVal > 0 ? Math.max(MIN_IDX_PRICE, Math.round(openVal)) : null;
@@ -283,6 +363,33 @@ export function parseTradingViewRowToDto(
       fcfPositive: fcfVal !== null ? fcfVal > 0 : null,
       piotroskiFScore: piotroskiVal !== null ? Math.round(clamp(piotroskiVal, 0, 9)) : null,
       altmanZScore: altmanZVal !== null ? round2(clamp(altmanZVal, -100, 100)) : null,
+    },
+    technical: {
+      volume: volumeVal !== null && volumeVal >= 0 ? Math.round(volumeVal) : null,
+      relativeVolume:
+        relVolumeVal !== null && relVolumeVal >= 0 ? round2(clamp(relVolumeVal, 0, 1000)) : null,
+      rsi14: rsi14Val !== null ? round2(clamp(rsi14Val, 0, 100)) : null,
+      macd: macdVal !== null ? round2(clamp(macdVal, -1_000_000, 1_000_000)) : null,
+      macdSignal:
+        macdSignalVal !== null ? round2(clamp(macdSignalVal, -1_000_000, 1_000_000)) : null,
+      ema20: safePriceInt(ema20Val),
+      ema50: safePriceInt(ema50Val),
+      sma200: safePriceInt(sma200Val),
+      atr14: atr14Val !== null && atr14Val >= 0 ? Math.round(atr14Val) : null,
+      adx14: adx14Val !== null ? round2(clamp(adx14Val, 0, 100)) : null,
+      high52w: safePriceInt(high52wVal),
+      low52w: safePriceInt(low52wVal),
+      pivotS1: safePriceInt(pivotS1Val),
+      pivotR1: safePriceInt(pivotR1Val),
+      tvTechRating: tvTechRatingVal !== null ? round2(clamp(tvTechRatingVal, -1, 1)) : null,
+    },
+    performance: {
+      perf1wPct: safePerfPct(perf1wVal),
+      perf1mPct: safePerfPct(perf1mVal),
+      perf3mPct: safePerfPct(perf3mVal),
+      perf6mPct: safePerfPct(perf6mVal),
+      perfYtdPct: safePerfPct(perfYtdVal),
+      perf1yPct: safePerfPct(perf1yVal),
     },
     source: 'tradingview',
     fetchedAt: new Date(nowMs).toISOString(),
@@ -418,5 +525,53 @@ export class TradingViewIdxProvider implements IdxMarketDataProvider {
     }
 
     return Array.from(byTicker.values());
+  }
+
+  /**
+   * Fetches IHSG (IDX:COMPOSITE) multi-horizon return benchmarks for relative performance (Alpha).
+   * Non-fatal: returns null if TradingView omits or throttles index symbols.
+   */
+  async fetchIhsgBenchmark(): Promise<IhsgBenchmarkDto | null> {
+    try {
+      const res = await fetch(TV_SCANNER_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          symbols: {
+            tickers: ['IDX:COMPOSITE'],
+          },
+          columns: [...TV_IHSG_BENCHMARK_COLUMNS],
+        }),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      if (!res.ok) return null;
+      const payload = (await res.json()) as TradingViewScanResponse;
+      const row = payload.data?.[0];
+      if (!row || !Array.isArray(row.d)) return null;
+
+      const [rawClose, rawChange, raw1w, raw1m, raw3m, raw6m, rawYtd, raw1y] = row.d;
+      const safePct = (val: unknown) => {
+        const n = asFinite(val);
+        return n !== null ? round2(clamp(n, -100, 10_000)) : null;
+      };
+      const closeVal = asFinite(rawClose);
+
+      return {
+        close: closeVal !== null && closeVal > 0 ? round2(closeVal) : null,
+        dailyChangePct: safePct(rawChange),
+        perf1wPct: safePct(raw1w),
+        perf1mPct: safePct(raw1m),
+        perf3mPct: safePct(raw3m),
+        perf6mPct: safePct(raw6m),
+        perfYtdPct: safePct(rawYtd),
+        perf1yPct: safePct(raw1y),
+        syncedAt: new Date().toISOString(),
+      };
+    } catch {
+      return null;
+    }
   }
 }

@@ -278,4 +278,75 @@ describe('TradingViewIdxProvider parser', () => {
     expect(usdCorruptedItmg!.fundamentals.der).toBe(0.22);
     expect(usdCorruptedItmg!.fundamentals.epsGrowthPct).toBe(-10.5);
   });
+
+  it('parses extended 54-column volume, technical indicators, and multi-horizon performance', () => {
+    const row54 = [
+      'BBCA',
+      'PT Bank Central Asia Tbk',
+      9_500,
+      'Finance',
+      483,
+      2_307,
+      336,
+      21.2,
+      0.02,
+      8.5,
+      1_170_000_000_000_000, // market_cap_basic
+      85_000_000, // average_volume_30d_calc
+      ...Array(17).fill(null),
+      9_400, // open
+      100, // change_abs
+      1.06, // change
+      'Major Banks', // industry
+      120_500_000, // volume
+      1.42, // relative_volume_10d_calc
+      58.4, // RSI
+      72.5, // MACD.macd
+      48.1, // MACD.signal
+      9_320, // EMA20
+      9_100, // EMA50
+      8_850, // SMA200
+      165, // ATR
+      27.6, // ADX
+      10_400, // high_52w
+      8_100, // low_52w
+      9_250, // pivot_s1
+      9_750, // pivot_r1
+      0.55, // Recommend.All
+      2.15, // Perf.W
+      5.4, // Perf.1M
+      9.8, // Perf.3M
+      12.3, // Perf.6M
+      8.7, // Perf.YTD
+      16.2, // Perf.Y
+    ];
+
+    const dto = parseTradingViewRowToDto({ s: 'IDX:BBCA', d: row54 });
+    expect(dto).not.toBeNull();
+    expect(dto!.technical).toEqual({
+      volume: 120_500_000,
+      relativeVolume: 1.42,
+      rsi14: 58.4,
+      macd: 72.5,
+      macdSignal: 48.1,
+      ema20: 9_320,
+      ema50: 9_100,
+      sma200: 8_850,
+      atr14: 165,
+      adx14: 27.6,
+      high52w: 10_400,
+      low52w: 8_100,
+      pivotS1: 9_250,
+      pivotR1: 9_750,
+      tvTechRating: 0.55,
+    });
+    expect(dto!.performance).toEqual({
+      perf1wPct: 2.15,
+      perf1mPct: 5.4,
+      perf3mPct: 9.8,
+      perf6mPct: 12.3,
+      perfYtdPct: 8.7,
+      perf1yPct: 16.2,
+    });
+  });
 });

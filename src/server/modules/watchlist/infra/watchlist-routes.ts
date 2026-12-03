@@ -169,6 +169,7 @@ export function createWatchlistRoutes(
       maxMos: c.req.query('maxMos'),
       qualityGrade: c.req.query('qualityGrade') || undefined,
       qarpQuadrant: c.req.query('qarpQuadrant') || undefined,
+      signalRegime: c.req.query('signalRegime') || undefined,
       minFqs: c.req.query('minFqs'),
       maxFqs: c.req.query('maxFqs'),
       minProfitability: c.req.query('minProfitability'),
@@ -369,8 +370,8 @@ export function createWatchlistRoutes(
     const id = assertValidItemId(c.req.param('id'));
     const input = await parseJsonBody(c, updateWatchlistSchema);
     const user = c.get('user')!;
-    const { watchlistRepo } = getDeps(c.env.DB);
-    const useCase = new UpdateWatchlistItemUseCase(watchlistRepo);
+    const { watchlistRepo, idxCatalogRepo } = getDeps(c.env.DB, c.env.STOCK_MATE_KV);
+    const useCase = new UpdateWatchlistItemUseCase(watchlistRepo, idxCatalogRepo);
     const item = await useCase.execute(user.id, id, input);
 
     return c.json({ item }, 200);
