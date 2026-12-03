@@ -45,7 +45,7 @@ export function CustomWatchlistQuickAdd({ group }: CustomWatchlistQuickAddProps)
     setError(null);
     const clean = tickerRaw.trim().toUpperCase();
     if (!/^[A-Z]{4}$/.test(clean)) {
-      setError('Select an IHSG stock or enter a 4-letter IDX symbol (e.g. BBCA).');
+      setError(t.watchlist.validationTickerInvalid);
       return;
     }
     if (group.tickers.includes(clean)) {
@@ -86,7 +86,7 @@ export function CustomWatchlistQuickAdd({ group }: CustomWatchlistQuickAddProps)
       await submitTicker(suggestions[0]!.ticker);
       return;
     }
-    setError('Select an IHSG stock or enter a 4-letter IDX symbol (e.g. BBCA).');
+    setError(t.watchlist.validationTickerInvalid);
   };
 
   return (
@@ -182,7 +182,7 @@ export function CustomWatchlistQuickAdd({ group }: CustomWatchlistQuickAddProps)
                 ) : (
                   <div className="px-3 py-2.5 text-xs text-muted">
                     {/^[A-Za-z]{4}$/.test(query.trim())
-                      ? `Click "${t.watchlist.quickAddBtn}" to fetch ${query.trim().toUpperCase()}.`
+                      ? `${t.watchlist.pressAddToFetchPrefix} "${t.watchlist.quickAddBtn}" ${t.watchlist.pressAddToFetchSuffix} ${query.trim().toUpperCase()}.`
                       : t.watchlist.emptyAllStocksTitle}
                   </div>
                 )}

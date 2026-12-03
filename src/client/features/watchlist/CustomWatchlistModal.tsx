@@ -94,7 +94,7 @@ function CustomWatchlistModalBody({
     setQuickError(null);
     const clean = ticker.trim().toUpperCase();
     if (!/^[A-Z]{4}$/.test(clean)) {
-      setQuickError('Must be a 4-letter IDX symbol (e.g. BBCA)');
+      setQuickError(t.watchlist.validationTickerInvalid);
       return;
     }
     if (selectedTickers.some((s) => s.ticker === clean)) {
@@ -124,7 +124,7 @@ function CustomWatchlistModalBody({
       addTickerItem(suggestions[0]!.ticker, suggestions[0]!.companyName);
       return;
     }
-    setQuickError('Select a stock from the list or type a 4-letter IDX ticker (e.g. BBCA).');
+    setQuickError(t.watchlist.validationTickerInvalid);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -132,7 +132,7 @@ function CustomWatchlistModalBody({
     setFormError(null);
     const cleanName = name.trim();
     if (!cleanName) {
-      setFormError('Watchlist name is required.');
+      setFormError(t.watchlist.validationNameRequired);
       return;
     }
 
@@ -309,7 +309,7 @@ function CustomWatchlistModalBody({
               ) : (
                 <div className="px-3 py-2 text-xs text-muted">
                   {/^[A-Za-z]{4}$/.test(quickQuery.trim())
-                    ? `Press "${t.watchlist.quickAddBtn}" to fetch ${quickQuery.trim().toUpperCase()} directly.`
+                    ? `${t.watchlist.pressAddToFetchPrefix} "${t.watchlist.quickAddBtn}" ${t.watchlist.pressAddToFetchSuffix} ${quickQuery.trim().toUpperCase()}.`
                     : t.watchlist.emptyAllStocksTitle}
                 </div>
               )}

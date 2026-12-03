@@ -1,7 +1,7 @@
 import { Activity, BarChart2, Gauge, Layers } from 'lucide-react';
 import type { TechnicalDto } from '@/shared/contracts';
 import type { RadarSignalSummary, TechnicalPhase } from '@/shared/domain';
-import { Badge, Card, cn, type BadgeTone } from '@/client/components/ui/primitives';
+import { Badge, Card, cn, TermTooltip, type BadgeTone } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import { formatCompactLots, formatIdr, formatPercent } from '@/client/lib/formatters';
 
@@ -52,21 +52,21 @@ export function TechnicalAnalysisSection({
   }
 
   const maItems = [
-    { label: 'EMA 20', value: technical.ema20 },
-    { label: 'EMA 50', value: technical.ema50 },
-    { label: 'SMA 200', value: technical.sma200 },
+    { label: 'EMA 20', value: technical.ema20, tip: t.glossary.ema20 },
+    { label: 'EMA 50', value: technical.ema50, tip: t.glossary.ema50 },
+    { label: 'SMA 200', value: technical.sma200, tip: t.glossary.sma200 },
   ];
 
   const rsiLabel =
     technical.rsi14 === null
       ? '-'
       : technical.rsi14 >= 70
-        ? 'Overbought'
+        ? t.detail.rsiOverbought
         : technical.rsi14 <= 30
-          ? 'Oversold'
+          ? t.detail.rsiOversold
           : technical.rsi14 >= 50
-            ? 'Bullish Zone'
-            : 'Neutral / Weak';
+            ? t.detail.rsiBullish
+            : t.detail.rsiNeutralWeak;
 
   const rsiTone: BadgeTone =
     technical.rsi14 === null
@@ -109,7 +109,7 @@ export function TechnicalAnalysisSection({
           </div>
           <div className="text-right">
             <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              TMS
+              <TermTooltip label="TMS" definition={t.glossary.tms} />
             </div>
             <div
               className={cn(
@@ -157,7 +157,8 @@ export function TechnicalAnalysisSection({
         <Card variant="display" className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              RSI (14) & ADX (14)
+              <TermTooltip label="RSI (14)" definition={t.glossary.rsi14} /> &amp;{' '}
+              <TermTooltip label="ADX (14)" definition={t.glossary.adx14} />
             </span>
             <Gauge className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
           </div>
@@ -169,7 +170,10 @@ export function TechnicalAnalysisSection({
           </div>
           <div className="mt-1.5 flex items-center justify-between font-mono text-[11px] text-muted tabular-nums">
             <span>ADX: {technical.adx14 !== null ? technical.adx14.toFixed(1) : '-'}</span>
-            <span>ATR(14): {technical.atr14 !== null ? formatIdr(technical.atr14) : '-'}</span>
+            <span>
+              <TermTooltip label="ATR(14)" definition={t.glossary.atr14} />:{' '}
+              {technical.atr14 !== null ? formatIdr(technical.atr14) : '-'}
+            </span>
           </div>
         </Card>
       </div>
@@ -183,7 +187,7 @@ export function TechnicalAnalysisSection({
             <Card key={ma.label} variant="display" className="p-4">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-                  {ma.label}
+                  <TermTooltip label={ma.label} definition={ma.tip} />
                 </span>
                 {diff !== null && (
                   <span
@@ -200,15 +204,7 @@ export function TechnicalAnalysisSection({
                 {formatIdr(ma.value)}
               </div>
               <div className="mt-1 text-[11px] text-muted">
-                {diff === null
-                  ? '-'
-                  : isAbove
-                    ? lang === 'id'
-                      ? 'Harga di atas garis tren'
-                      : 'Price above MA'
-                    : lang === 'id'
-                      ? 'Harga di bawah garis tren'
-                      : 'Price below MA'}
+                {diff === null ? '-' : isAbove ? t.detail.priceAboveMa : t.detail.priceBelowMa}
               </div>
             </Card>
           );
@@ -217,7 +213,7 @@ export function TechnicalAnalysisSection({
         <Card variant="display" className="p-4">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              MACD (12, 26, 9)
+              <TermTooltip label="MACD (12, 26, 9)" definition={t.glossary.macd} />
             </span>
             {evalTech.macdHistogram !== null && (
               <span
@@ -290,7 +286,10 @@ export function TechnicalAnalysisSection({
         <Card variant="display" className="space-y-3 p-4">
           <div className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-muted uppercase">
             <Layers className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
-            <span>{t.detail.supportResistanceTitle}</span>
+            <TermTooltip
+              label={t.detail.supportResistanceTitle}
+              definition={t.glossary.supportResistance}
+            />
           </div>
 
           <div className="divide-y divide-border/70">
@@ -329,7 +328,7 @@ export function TechnicalAnalysisSection({
                             : 'text-negative-600',
                       )}
                     >
-                      {row.kind === 'current' ? 'NOW' : formatPercent(dist, true)}
+                      {row.kind === 'current' ? t.detail.nowLabel : formatPercent(dist, true)}
                     </span>
                   </div>
                 </div>

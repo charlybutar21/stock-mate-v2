@@ -9,7 +9,7 @@
 ## 1. Aturan Umum Pemanggilan API
 
 1. **Format Body:** Semua endpoint `POST` / `PUT` / `PATCH` wajib memakai `Content-Type: application/json`, **kecuali** 3 endpoint tanpa body: `POST /api/v1/auth/logout`, `POST /api/v1/watchlist/sync-all`, dan `POST /api/v1/watchlist/catalog/sync`.
-2. **Batas Ukuran Body:** Maksimal **64 KB** (`65.536 byte`); lebih dari itu ditolak `413 Payload Too Large`.
+2. **Batas Ukuran Body:** Maksimal **64 KB** (`65.536 byte`) yang ditegakkan lewat pengecekan `Content-Length` sekaligus pembacaan *streaming* (memutus request chunked besar lebih awal sebelum memenuhi RAM); lebih dari itu ditolak `413 Payload Too Large`.
 3. **Header CSRF Wajib (untuk request ubah data yang membawa cookie login):** Sertakan `X-Requested-With: StockMate` (atau `Origin` / `Referer` / `Sec-Fetch-Site: same-origin`). Jika tidak, ditolak `403 Forbidden`.
 4. **Correlation ID:** Setiap response selalu mengembalikan header `x-correlation-id` (`req_*`) untuk melacak log jika terjadi error.
 5. **Cookie Sesi:**
@@ -53,7 +53,9 @@ Semua error `4xx` dan `5xx` dikirim dengan `Content-Type: application/problem+js
 
 | Endpoint | Batas | Jendela | Pengelompokan |
 | :--- | :---: | :---: | :--- |
+| `GET /api/v1/catalog/snapshot` | `120` req | `60 detik` | Per IP (`cf-connecting-ip`) |
 | `POST /api/v1/auth/register` & `/login` | `15` req | `60 detik` | Per IP (`cf-connecting-ip`) |
+| `POST /api/v1/auth/login` (throttle akun) | `10` req | `900 detik` (15m) | Per hash SHA-256 email (tanpa PII) |
 | `POST /api/v1/watchlist/sync-all` | `6` req | `60 detik` | Per `userId` (fallback IP) |
 | `POST /api/v1/watchlist/catalog/sync` | `4` req | `60 detik` | Per `userId` (fallback IP) |
 | `GET /api/v1/market-data/idx/:ticker` | `60` req | `60 detik` | Per `userId` (fallback IP) |

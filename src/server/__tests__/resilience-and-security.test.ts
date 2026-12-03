@@ -21,9 +21,11 @@ import type { IdxStockRecord } from '@/server/modules/watchlist/domain/watchlist
 import {
   CRON_EOD_D1_PERSIST,
   CRON_INTRADAY_KV,
+  createApp,
   shouldPersistScheduledCronToD1,
   shouldRunScheduledCron,
 } from '@/server/index';
+import { mapRecordToDto } from '@/server/modules/watchlist/application/watchlist-use-cases';
 import { createTestD1 } from './d1-test-helper';
 
 function createMockKv() {
@@ -335,5 +337,125 @@ describe('Resilience, Security & Catalog Sync Guards', () => {
     // EOD sync with persistToD1: true -> persists BBCA to D1 as well
     await syncUseCase.execute(undefined, kv, { persistToD1: true });
     expect((await d1CatalogRepo.findByTicker('BBCA'))?.currentPrice).toBe(9500);
+  });
+
+  it('prevents stale personal prices from pairing with newer intraday deltas and enforces streaming 413 + per-account login throttle', async () => {
+    const tOld = 1_700_000_000_000;
+    const tLive = tOld + 3_600_000;
+    const baseRecord = {
+      id: 'w_1',
+      userId: 'u_1',
+      ticker: 'BBCA',
+      companyName: 'Bank Central Asia Tbk',
+      sector: 'FINANCIALS' as const,
+      currentPrice: 9000,
+      ownedLots: 10,
+      avgBuyPrice: 8800,
+      avgBuyPriceX100: 880000,
+      holdingTranchesJson: null,
+      targetBuyPrice: null,
+      investmentThesis: null,
+      createdAt: tOld,
+      updatedAt: tOld,
+      deletedAt: null,
+      fundamentals: {
+        id: 'f_1',
+        watchlistItemId: 'w_1',
+        periodLabel: 'TTM',
+        eps: 450,
+        bvps: 2200,
+        dps: 250,
+        roeBps: 2100,
+        derX100: null,
+        epsGrowthBps: 1000,
+        targetPerX100: 1500,
+        targetPbvX100: 250,
+        discountRateBps: 1200,
+        projectionYears: 5,
+        terminalGrowthBps: 400,
+        dividendGrowthBps: null,
+        marketCapIdr: null,
+        adtvIdr: null,
+        roaBps: null,
+        roicBps: null,
+        operatingMarginBps: null,
+        netMarginBps: null,
+        revenueGrowthBps: null,
+        netIncomeGrowthBps: null,
+        currentRatioX100: null,
+        netDebtToEbitdaX100: null,
+        equityToAssetsBps: null,
+        wholesaleDerX100: null,
+        cfoToNiX100: null,
+        fcfMarginBps: null,
+        fcfYieldBps: null,
+        cfoPositive: null,
+        fcfPositive: null,
+        piotroskiFScore: null,
+        altmanZX100: null,
+        updatedAt: tOld,
+      },
+    };
+
+    const liveFallback = {
+      ...makeStockRecord('BBCA', tLive),
+      currentPrice: 9600,
+      openPrice: 9500,
+      dailyChange: 100,
+      dailyChangeBps: 105,
+    };
+
+    // Catalog is newer -> adopts live price 9600 + intraday stats cleanly
+    const syncedDto = mapRecordToDto(baseRecord, tLive, liveFallback);
+    expect(syncedDto.currentPrice).toBe(9600);
+    expect(syncedDto.openPrice).toBe(9500);
+    expect(syncedDto.dailyChange).toBe(100);
+
+    // User manually edited record after catalog sync -> keeps manual price 9000 and suppresses contradictory intraday stats
+    const manualDto = mapRecordToDto({ ...baseRecord, updatedAt: tLive + 60_000 }, tLive + 60_000, liveFallback);
+    expect(manualDto.currentPrice).toBe(9000);
+    expect(manualDto.openPrice).toBeNull();
+    expect(manualDto.dailyChange).toBeNull();
+
+    // Streaming 413 check (without Content-Length header) + per-account login throttle across rotating IPs
+    const { d1 } = createTestD1();
+    const app = createApp({ authRateLimitMax: 2, authRateLimitWindowMs: 60_000 });
+
+    const oversized = JSON.stringify({
+      email: 'big@example.com',
+      password: 'x'.repeat(70_000),
+    });
+    const bigRes = await app.request(
+      'http://localhost/api/v1/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: oversized,
+      },
+      { DB: d1 },
+    );
+    expect(bigRes.status).toBe(413);
+
+    // Hammer the same account across 11 distinct rotating IPs -> per-account throttle triggers 429
+    let hit429 = false;
+    for (let i = 1; i <= 11; i++) {
+      const res = await app.request(
+        'http://localhost/api/v1/auth/login',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'cf-connecting-ip': `198.51.100.${i}`,
+          },
+          body: JSON.stringify({ email: 'victim@example.com', password: 'WrongPassword1' }),
+        },
+        { DB: d1 },
+      );
+      if (res.status === 429) {
+        hit429 = true;
+        break;
+      }
+    }
+    expect(hit429).toBe(true);
   });
 });

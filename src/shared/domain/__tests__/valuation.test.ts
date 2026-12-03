@@ -277,5 +277,20 @@ describe('Core-3 2026 valuation engine', () => {
     expect(moderateDcf?.status).toBe('VALID');
     expect(moderateDcf?.fairValue).toBeGreaterThan(0);
     expect(moderateNeg.fairValue.moderate).toBeGreaterThan(0);
+
+    // Defensive guard: non-positive currentPrice never produces Infinity/NaN ratios
+    const zeroPrice = calculateValuation({
+      sector: 'INDUSTRIALS',
+      currentPrice: 0,
+      eps: 100,
+      bvps: 500,
+      dps: 20,
+    });
+    expect(zeroPrice.ratios).toEqual({
+      currentPer: null,
+      currentPbv: null,
+      dividendYieldPct: 0,
+      pegRatio: null,
+    });
   });
 });

@@ -28,7 +28,7 @@ Stock-Mate v2 is designed as a **stateless, edge-native, modular monolith** runn
 Core architectural principles verified in the codebase:
 
 - **Hexagonal / Clean Architecture (Ports & Adapters):** Each backend module under `src/server/modules/` separates domain interfaces (`domain/`), orchestration use cases (`application/`), and transport/storage adapters (`infra/`).
-- **Isomorphic Single Source of Truth (`src/shared/`):** Pure TypeScript financial domain engines (`idx-rules.ts`, `valuation.ts`, `quality-score.ts`, `simulator.ts`) and Zod API contracts (`src/shared/contracts/`) are imported directly by both the Cloudflare Worker backend and the React 19 SPA, guaranteeing zero calculation drift between server-computed valuations and client-side live what-if / simulator calculations.
+- **Isomorphic Single Source of Truth (`src/shared/`):** Pure TypeScript financial domain engines (`idx-rules.ts`, `valuation.ts`, `quality-score.ts`, `technical-signal.ts`, `simulator.ts`) and shared catalog filter/sort/summary logic (`market-filter.ts`) are imported directly by both the Cloudflare Worker backend and the React 19 SPA, guaranteeing zero calculation drift while keeping runtime Zod schemas strictly server-side (zero `zod` bytes in the browser bundle).
 - **Stateless Horizontal Scaling:** Zero sticky server sessions; authentication uses short-lived HS256 JWT cookies verified via WebCrypto (`< 0.5 ms`, 0 D1 reads) backed by revocable D1 sessions and Cloudflare KV revocation entries.
 - **Multi-Tier Caching & Anti-Thundering-Herd:** Expensive global IHSG (~900 stock) catalog scans are decoupled from user HTTP requests via Cloudflare Cron Triggers and served from a 4-tier hierarchy: Cloudflare Edge Cache (`caches.default`) → Worker in-isolate hot cache (30s with single-flight promise coalescing) → Cloudflare KV (`STOCK_MATE_KV`, 12h TTL) → Cloudflare D1 (`idx_stocks`).
 - **Explicit Dependency Injection:** `createApp()` in [`src/server/index.ts`](../src/server/index.ts) wires repositories, hashers, caches, and market-data providers via a `getDeps` factory and accepts test overrides (e.g., mock `marketDataProvider`, custom rate limits).
@@ -202,17 +202,19 @@ ErrorBoundary (bilingual crash fallback, zero sensitive logging)
                                └── BrowserRouter
                                     ├── GuestOnly: /login, /register
                                     └── RequireAuth (wraps AppShell + Suspense):
-                                         /watchlist, /watchlist/:id, /radar, /simulator
+                                         /portfolio, /watchlist, /screener (/radar -> /screener),
+                                         /stocks/:ticker, /watchlist/:id, /simulator
 ```
 
 ### Code Splitting & Bundle Budgets
 
-- All 6 page routes (`LoginPage`, `RegisterPage`, `WatchlistPage`, `StockDetailPage`, `RadarPage`, `SimulatorPage`) and 3 secondary simulator tabs (`GoalSeekTab`, `PyramidingTab`, `TakeProfitTab`) are lazy-loaded via `React.lazy()`.
-- `vite.config.ts` defines deterministic vendor chunks: `react-vendor`, `query-vendor`, `icons-vendor`, `validation-vendor`.
+- All 7 page routes (`LoginPage`, `RegisterPage`, `PortfolioPage`, `WatchlistPage`, `StockDetailPage`, `RadarPage`, `SimulatorPage`) and 3 secondary simulator tabs (`GoalSeekTab`, `PyramidingTab`, `TakeProfitTab`) are lazy-loaded via `React.lazy()`.
+- `vite.config.ts` defines deterministic vendor chunks: `react-vendor`, `query-vendor`, `icons-vendor`. Runtime `zod` validation is kept exclusively in the Worker bundle (eliminating ~86 kB raw / ~25 kB gzip from the browser SPA).
+- Screener, Watchlist, Stock Detail, and Simulator read the public Edge-cached `GET /api/v1/catalog/snapshot` once and memoize the personal overlay in `useMergedCatalog()` ([`useWatchlist.ts`](../src/client/features/watchlist/useWatchlist.ts)) using shared [`market-filter.ts`](../src/shared/market-filter.ts) — delivering instant filtering with zero Worker/D1 catalog reads on tab/filter switches.
 - CI enforces strict bundle budgets via [`scripts/check-bundle-size.mjs`](../scripts/check-bundle-size.mjs):
   - Main client entry (`index-*.js`): **<= 250 kB raw**
   - Any single JS chunk: **<= 500 kB raw**
-- TanStack Query auto-refreshes active watchlist, detail, catalog, and custom group queries every **3 minutes** (`AUTO_REFRESH_INTERVAL_MS`, paused when browser tab is hidden via `refetchIntervalInBackground: false`).
+- TanStack Query auto-refreshes active watchlist, detail, catalog, and custom group queries every **3 minutes** (`AUTO_REFRESH_INTERVAL_MS`, paused when browser tab is hidden via `refetchIntervalInBackground: false`). All client fetches enforce a `20s` `AbortSignal.timeout` in [`apiClient.ts`](../src/client/lib/apiClient.ts).
 
 ---
 
@@ -225,6 +227,8 @@ Located in [`src/shared/domain/`](../src/shared/domain/) with **100% enforced Vi
 | **IDX Rules** | [`idx-rules.ts`](../src/shared/domain/idx-rules.ts) | IDX lot size (`100`), fee/stamp-duty constants, 11 IDX-IC sectors, tick bracket math (`getIdxTickSize`, `ceilToIdxTick`, `floorToIdxTick`, `stepIdxPrice`), `round2` (no `-0`), 14-day staleness check. |
 | **Valuation Engine** | [`valuation.ts`](../src/shared/domain/valuation.ts) | Core-3 valuation (Relative P/E, Relative P/B, 5-year DCF), Conservative/Moderate/Optimistic range, MoS %, valuation status, ROE/DER flags, IHSG Value Trap Shield. |
 | **Quality Engine** | [`quality-score.ts`](../src/shared/domain/quality-score.ts) | 4-track FQS v2 (0–100, S–E grading), 4 weighted pillars, piecewise linear interpolation, 7 weak-link caps, QARP quadrant classification, QARP composite rank score. |
+| **Technical & Signal Engine** | [`technical-signal.ts`](../src/shared/domain/technical-signal.ts) | Trend & Momentum Score (`TMS`, 0–100), EMA/SMA alignment, RSI 14, MACD, ADX 14, ATR 14, Support/Resistance & combined technical signal badges. |
+| **Stock Summary Engine** | [`stock-summary.ts`](../src/shared/domain/stock-summary.ts) | Plain-language beginner summary combining valuation, FQS quality, trap shield, and technical context. |
 | **Simulator & Risk Engine** | [`simulator.ts`](../src/shared/domain/simulator.ts) | Forward multi-tranche average down, Goal-Seek average calculator, Pyramiding 3-stage allocator, Take-Profit ladder & Free-Ride tracker, position summary (`BROKER_GROSS` / `NET_AFTER_FEES`), Portfolio Risk X-Ray (single-stock >25%, sector >40%). |
 
 ---

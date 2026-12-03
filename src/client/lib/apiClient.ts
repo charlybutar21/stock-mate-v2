@@ -1,5 +1,7 @@
 import type { ProblemDetails } from '@/shared/contracts';
 
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly problem?: ProblemDetails;
@@ -24,9 +26,16 @@ export async function apiRequest<T>(
     headers.set('Content-Type', 'application/json');
   }
 
+  const signal =
+    options.signal ??
+    (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(DEFAULT_REQUEST_TIMEOUT_MS)
+      : undefined);
+
   const res = await fetch(path, {
     ...options,
     headers,
+    signal,
     credentials: 'include',
   });
 

@@ -14,7 +14,7 @@ Stock-Mate v2 dibangun dengan gaya **Modular Monolith yang Stateless di Edge (Cl
   - `domain/` — kontrak interface dan tipe inti (tidak tahu soal SQLite atau HTTP).
   - `application/` — alur bisnis (*Use Case*), misalnya "tambah saham ke watchlist", "sinkronisasi katalog".
   - `infra/` — implementasi teknis (route HTTP Hono, query Drizzle D1, adapter TradingView).
-- **Domain Isomorfik (`src/shared/`):** Rumus finansial dan validasi Zod ditulis sekali lalu dipakai oleh **backend sekaligus frontend**. Jadi hitungan Harga Wajar di server pasti 100% identik dengan simulasi *What-If* di browser.
+- **Domain Isomorfik (`src/shared/`):** Rumus finansial (`src/shared/domain/`) dan logika filter/sort katalog (`src/shared/market-filter.ts`) ditulis sekali lalu dipakai oleh **backend sekaligus frontend** sehingga 100% konsisten, sementara runtime validasi Zod dipertahankan hanya di server agar bundle browser tetap sangat ramping.
 
 ---
 
@@ -74,7 +74,7 @@ Di [`src/client/App.tsx`](../../src/client/App.tsx), aplikasi dibungkus bertingk
 6. **`CalcModeProvider`** — pilihan tampilan P/L `BROKER_GROSS` (default di UI) vs `NET_AFTER_FEES`.
 7. **`ToastProvider`** — notifikasi mengambang saat simpan/sync berhasil atau gagal.
 
-Semua 6 halaman utama dan 3 tab sekunder simulator di-*lazy load* (`React.lazy`), dan vendor library dipecah di [`vite.config.ts`](../../vite.config.ts) (`react-vendor`, `query-vendor`, `icons-vendor`, `validation-vendor`) supaya bundel awal tetap sangat ringan (`<= 250 kB` raw).
+Semua 7 halaman utama (`Login`, `Register`, `Portfolio`, `Watchlist`, `Screener/Radar`, `StockDetail`, `Simulator`) dan 3 tab sekunder simulator di-*lazy load* (`React.lazy`), dan vendor library dipecah di [`vite.config.ts`](../../vite.config.ts) (`react-vendor`, `query-vendor`, `icons-vendor` — tanpa runtime `zod` di browser, menghemat ~86 kB raw / ~25 kB gzip) supaya bundel awal tetap sangat ringan (`<= 250 kB` raw). Seluruh Screener, Watchlist, Detail Instan `/stocks/:ticker`, dan Simulator memakai Edge snapshot publik (`GET /api/v1/catalog/snapshot`) yang di-overlay dan di-memoize di browser lewat `useMergedCatalog()`.
 
 ---
 

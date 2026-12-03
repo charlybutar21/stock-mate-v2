@@ -75,23 +75,27 @@ Sederhananya, aplikasi ini membantu investor menjawab 4 pertanyaan utama dalam s
 
 ## 3. Fitur Utama
 
-1. **Portofolio, Semua IHSG & Custom Watchlist (`/watchlist`):**
-   - Langsung membuka tab **Portofolio** (saham yang dimiliki) dengan ringkasan Nilai Pasar, Modal Diinvestasikan, dan Untung/Rugi (*Unrealized P/L*).
+1. **Portofolio (`/portfolio`, halaman utama default):**
+   - Fokus penuh pada saham yang dimiliki (`ownedLots > 0`) dengan 4 KPI khusus Portofolio: **Nilai Portofolio + Unrealized P/L**, **Modal Diinvestasikan + Jumlah Emiten/Lot**, **Komposisi Valuasi Portofolio** (Undervalued / Fairly Valued / Overvalued), dan **Rata-Rata Skor Kualitas (FQS)**, dilengkapi harga live Edge & sensor saldo.
    - **Allocation X-Ray:** Baris status ringkas (`Seimbang` vs `Peringatan Konsentrasi`) yang bisa dibuka menjadi 2 grafik donat interaktif (peringatan jika 1 saham `> 25%` atau 1 sektor `> 40%`).
-   - Tab **Semua IHSG** menampilkan seluruh saham aktif 4 huruf lengkap dengan harga pembukaan (*open*), perubahan harian, harga wajar, Margin of Safety (MoS), dan Grade FQS.
-   - **Custom Watchlist:** Buat daftar pantauan bertema sendiri (maks. 30 grup, maks. 100 saham/grup).
-2. **Detail Saham & Meja Kerja What-If (`/watchlist/:id`):**
-   - Menampilkan rasio pasar (P/E, P/B, Dividend Yield, PEG), rincian 3 metode Harga Wajar + bar rentang `Konservatif / Moderat / Optimistis`, skor FQS 4 pilar, dan peringatan Value Trap.
-   - Bisa ubah asumsi `Target PER`, `Target PBV`, dan `Discount Rate` secara *real-time* (tanpa lemot/tanpa loading server) lalu simpan jika cocok.
-   - Editor riwayat beli multi-tranche (harga beli mendukung 2 desimal persis seperti Stockbit, misal `Rp 4,825.67`).
-3. **Radar — Screener Kualitas & Valuasi (`/radar`):**
-   - 5 preset sekali klik: *Semua Saham*, *Prime Opportunity (Kualitas Lagi Diskon)*, *Compounder Stabil*, *Fortress Cash (Kas Kuat)*, dan *GARP (Tumbuh & Diskon)*.
-   - Filter per Grade (`S–E`), status valuasi, likuiditas (`ADTV ≥ Rp 1 Miliar`), bebas jebakan *High-Risk Value Trap*, plus filter lanjutan per pilar & Piotroski F-Score.
-4. **Simulator IDX Terhubung ke Posisi (`/simulator`):**
-   - **Average Down (Forward):** Simulasi hingga 5 rencana beli tambahan + titik impas riil sesuai fraksi BEI (*Real BEP Tick*).
-   - **Pyramiding Buy:** Bagi modal tunai otomatis jadi 3 tahap (`20/30/50`, `33/33/34`, atau `15/35/50`) sesuai fraksi harga BEI.
-   - **Take-Profit Ladder:** Rencana jual bertahap (1–5 level, bisa auto-isi dari Harga Wajar) + deteksi status **100% Free-Ride** (modal awal sudah balik penuh, sisa saham gratis).
-   - **Goal-Seek:** Hitung persis berapa lot dan dana yang dibutuhkan agar harga rata-rata turun ke target tertentu.
+2. **Watchlist (`/watchlist`):**
+   - Ruang khusus untuk **Custom Watchlist** (maks. 30 daftar pantauan bertema, maks. 100 saham/daftar) dan **Kandidat Pantauan** (`ownedLots === 0`) dengan Quick-Add autocomplete dan filter 100% di sisi browser dari Edge snapshot (0 pembacaan D1 katalog per klik daftar).
+3. **Screener IHSG (`/screener`, redirect dari `/radar`):**
+   - Satu pintu terpadu untuk menyaring seluruh ~900 saham aktif IHSG (menghapus duplikasi lama antara tab *Semua IHSG* dan *Radar*).
+   - 5 preset ramah pemula dengan penjelasan bahasa lugas (*Semua Saham*, *Prime Opportunity*, *Compounder Stabil*, *Fortress Cash*, dan *GARP*), filter Grade (`S–E`), status valuasi, likuiditas (`ADTV ≥ Rp 1 Miliar`), bebas jebakan *High-Risk Value Trap*, Piotroski F-Score, serta akses langsung ke `/stocks/:ticker` (0 penulisan D1 saat baca) dan `/simulator?ticker=`.
+4. **Detail Saham 4 Tab (`/stocks/:ticker` & `/watchlist/:id`):**
+   - **Instan Tanpa Menulis Database:** Membuka `/stocks/:ticker` langsung merender data dari Edge snapshot tanpa menulis ke D1 sampai user benar-benar menyimpan asumsi kustom, posisi beli, atau catatan tesis.
+   - **4 Tab Rapi & Label Standar BEI + Tooltip Pemula:**
+     - *Ringkasan*: Kartu keputusan (Status Valuasi, MoS %, Grade FQS, Sinyal Teknikal, Rentang Harga Wajar, Value Trap Shield, dan 1 strip Likuiditas tanpa duplikasi).
+     - *Fundamental & Valuasi*: Rasio standar BEI (`PER`, `PBV`, `ROE`, `DER`, `Dividend Yield`, `PEG`, `EPS`, `BVPS`, `DPS`), slider *What-If* real-time (`Target PER`, `Target PBV`, `Discount Rate`), dan rincian FQS 4 pilar.
+     - *Teknikal & Performa*: Performa multi-periode vs IHSG (`Alpha` dengan tooltip), Trend & Momentum Score (`TMS`), `EMA20/EMA50/SMA200`, `RSI 14`, `MACD`, `ADX 14`, `ATR 14`, dan Support/Resistance — semuanya dilokalkan lengkap dengan tooltip pemula.
+     - *Posisi & Catatan*: Editor riwayat beli multi-tranche (maks. 20 cicilan, presisi 2 desimal persis seperti Stockbit, misal `Rp 4,825.67`), harga target beli, dan tesis investasi.
+5. **Simulator IDX Universal (`/simulator`):**
+   - Pemilih saham universal untuk **Portofolio + seluruh ~900 saham IHSG** (mendukung `?ticker=` dan `?stockId=`) sehingga pemula bisa langsung merencanakan transaksi tanpa harus memiliki saham dulu, ditambah panel biaya broker (`0,15%` / `0,25%`) & Bea Materai yang dapat dilipat:
+     - **Average Down (Forward):** Simulasi hingga 5 rencana beli tambahan + titik impas riil sesuai fraksi BEI (*Real BEP Tick*).
+     - **Pyramiding Buy:** Bagi modal tunai otomatis jadi 3 tahap (`20/30/50`, `33/33/34`, atau `15/35/50`) sesuai fraksi harga BEI.
+     - **Take-Profit Ladder:** Rencana jual bertahap (1–5 level, bisa auto-isi dari Harga Wajar) + deteksi status **100% Free-Ride** (modal awal sudah balik penuh, sisa saham gratis).
+     - **Goal-Seek:** Hitung persis berapa lot dan dana yang dibutuhkan agar harga rata-rata turun ke target tertentu.
 
 ---
 
@@ -102,10 +106,11 @@ Sederhananya, aplikasi ini membantu investor menjawab 4 pertanyaan utama dalam s
 | Rute Web | Akses | Kegunaan Utama |
 | :--- | :---: | :--- |
 | `/login` & `/register` | Tamu | Masuk & daftar akun baru |
-| `/watchlist` | Login | Portofolio, X-Ray Konsentrasi, Semua Saham IHSG, Custom Watchlist |
-| `/watchlist/:id` | Login | Analisis valuasi mendalam, simulasi *What-If*, FQS X-Ray, edit posisi/tranche |
-| `/radar` | Login | Screener QARP & FQS 4-Track dengan preset pintar & modal X-Ray |
-| `/simulator` | Login | Simulator Average Down, Pyramiding, Take-Profit Ladder, dan Goal-Seek |
+| `/portfolio` | Login | Halaman utama default — Portofolio saham dimiliki, KPI Portofolio, Komposisi Valuasi, X-Ray Konsentrasi |
+| `/watchlist` | Login | Daftar Pantauan Kustom (maks. 30) & Kandidat Pantauan (`ownedLots === 0`) |
+| `/screener` *(alias `/radar`)* | Login | Screener IHSG terpadu (Core-3 Value, FQS 4-Track, preset QARP, Quality X-Ray) |
+| `/stocks/:ticker` *(alias `/watchlist/:id`)* | Login | Analisis saham 4 tab instan tanpa penulisan D1, *What-If*, FQS X-Ray, Teknikal, edit posisi/tranche |
+| `/simulator` | Login | Simulator universal seluruh saham IHSG (Average Down, Pyramiding, Take-Profit Ladder, Goal-Seek) |
 
 ---
 
@@ -134,13 +139,12 @@ Sederhananya, aplikasi ini membantu investor menjawab 4 pertanyaan utama dalam s
 
 ```mermaid
 flowchart LR
-    A["1. Login / Daftar"] --> B["2. Cari Saham di Radar<br/>atau Semua IHSG"]
-    B --> C["3. Cek Skor FQS &<br/>Value Trap Shield"]
-    C --> D["4. Buka Detail Saham<br/>(Otomatis Ensure ke Akun)"]
-    D --> E["5. Uji Asumsi What-If<br/>(PER / PBV / DCF)"]
-    E --> F["6. Rencanakan di Simulator<br/>(Avg Down / Pyramid / TP)"]
-    F --> G["7. Catat Posisi Beli<br/>(Multi-Tranche)"]
-    G --> H["8. Pantau P/L & Risiko<br/>Konsentrasi Portofolio"]
+    A["1. Login / Daftar"] --> B["2. Cari Saham di Screener<br/>(/screener · Edge Snapshot)"]
+    B --> C["3. Buka Detail 4 Tab Instan<br/>(/stocks/:ticker · 0 Write D1)"]
+    C --> D["4. Simpan ke Watchlist /<br/>Uji Asumsi What-If"]
+    D --> E["5. Rencanakan di Simulator<br/>(/simulator · Semua IHSG)"]
+    E --> F["6. Catat Posisi Beli<br/>(Multi-Tranche)"]
+    F --> G["7. Pantau P/L & Risiko<br/>Konsentrasi (/portfolio)"]
 ```
 
 ---
@@ -205,14 +209,15 @@ flowchart TB
 
 | Folder / File | Tanggung Jawab |
 | :--- | :--- |
-| [`src/shared/domain/`](../../src/shared/domain/) | Otak perhitungan murni (aturan IDX, Core-3 Valuation, FQS v2, Simulator & Portfolio Risk). Teruji **100% coverage**. |
-| [`src/shared/contracts/`](../../src/shared/contracts/) | Skema validasi Zod & tipe DTO kontrak API yang dipakai bareng oleh server & client. |
-| [`src/server/index.ts`](../../src/server/index.ts) | Pintu masuk Worker: middleware keamanan, health check, snapshot edge cache, dan Cron handler. |
-| [`src/server/modules/auth/`](../../src/server/modules/auth/) | Logika daftar, login, logout, hashing password, dan manajemen sesi D1. |
+| [`src/shared/domain/`](../../src/shared/domain/) | Otak perhitungan murni (aturan IDX, Core-3 Valuation, FQS v2, Teknikal/TMS, Simulator & Portfolio Risk). Teruji **100% coverage**. |
+| [`src/shared/market-filter.ts`](../../src/shared/market-filter.ts) | Mesin filter, sort, dan ringkasan katalog IHSG tunggal yang dipakai bersama oleh Worker & browser (tanpa duplikasi). |
+| [`src/shared/contracts/`](../../src/shared/contracts/) | Skema validasi Zod (server) & tipe DTO kontrak API (tanpa membebani bundle JS browser dengan runtime Zod). |
+| [`src/server/index.ts`](../../src/server/index.ts) | Pintu masuk Worker: middleware keamanan, health check, snapshot edge cache (`120/min` IP), dan Cron handler. |
+| [`src/server/modules/auth/`](../../src/server/modules/auth/) | Logika daftar, login (dengan throttle IP + per-akun), logout, hashing password, dan manajemen sesi D1. |
 | [`src/server/modules/watchlist/`](../../src/server/modules/watchlist/) | Logika portofolio pribadi, katalog IHSG, custom watchlist, dan `CatalogSnapshotStore`. |
 | [`src/server/modules/market-data/`](../../src/server/modules/market-data/) | Adapter ambil data 33 kolom dari TradingView + use case fallback otomatis ke D1 `idx_stocks`. |
-| [`src/server/shared/`](../../src/server/shared/) | Skema DB Drizzle, auth middleware, CSRF, rate limiter, RFC 7807 error, logger anti-PII, circuit breaker. |
-| [`src/client/features/`](../../src/client/features/) | Halaman & komponen UI per fitur (`auth`, `watchlist`, `radar`, `simulator`). |
+| [`src/server/shared/`](../../src/server/shared/) | Skema DB Drizzle, auth middleware, CSRF, streaming body cap `64 KB`, rate limiter, RFC 7807 error, logger anti-PII, circuit breaker. |
+| [`src/client/features/`](../../src/client/features/) | Halaman & komponen UI per domain DDD (`auth`, `portfolio`, `watchlist`, `radar`/screener, `simulator`). |
 | [`src/client/i18n/`](../../src/client/i18n/) | Kamus bahasa Inggris (`en.ts`) dan Bahasa Indonesia (`id.ts`) yang dimuat secara *lazy*. |
 | [`migrations/`](../../migrations/) | 7 file SQL migrasi database D1 (`0001` sampai `0007`). |
 | [`scripts/`](../../scripts/) | Cek batas ukuran bundle (`check-bundle-size.mjs`) dan skrip uji beban k6 (`load-test.k6.js`). |
@@ -271,10 +276,10 @@ Sistem memakai **TradingView** sebagai satu-satunya sumber data live dengan fall
 ## 14. Autentikasi, Otorisasi & Keamanan
 
 - **Cookie Aman Ganda:** `__Host-sm_session` (7 hari, bisa dicabut di D1) + `__Host-sm_at` (JWT HS256 15 menit, diverifikasi tanpa menyentuh DB). Keduanya `HttpOnly; Secure; SameSite=Lax` dan **tidak pernah disimpan di `localStorage`**.
-- **Anti-Brute Force & Anti-Enumeration:** Password di-hash pakai `PBKDF2-SHA256` (100.000 iterasi) dengan perbandingan *constant-time*. Email yang sudah terdaftar saat register tetap menjalankan hash dummy dan mengembalikan pesan error netral (`400`) agar penyerang tidak bisa menebak akun terdaftar.
+- **Anti-Brute Force & Anti-Enumeration:** Password di-hash pakai `PBKDF2-SHA256` (100.000 iterasi) dengan perbandingan *constant-time*. Endpoint `/login` dilindungi dua lapis: rate limit per IP (`15/menit`) dan per akun (`10` percobaan / `15 menit` dengan kunci hash SHA-256 email, tanpa PII). Email yang sudah terdaftar saat register tetap menjalankan hash dummy dan mengembalikan pesan error netral (`400`) agar penyerang tidak bisa menebak akun terdaftar.
 - **Proteksi CSRF Berlapis:** Semua request ubah data (`POST/PATCH/DELETE`) dicek `Origin`, `Referer`, `Sec-Fetch-Site`, dan header `X-Requested-With: StockMate`.
 - **Anti-IDOR:** Setiap akses ke data watchlist/grup selalu memfilter `user_id` pemilik dan mengembalikan `404` jika milik orang lain.
-- **Header Keamanan & Log Bersih:** CSP ketat (`script-src 'self'`), HSTS, `X-Frame-Options: DENY`, batas ukuran body `64 KB`, dan sensor otomatis (redaksi) 22 jenis data sensitif (password, email, cookie, token, IP) di semua log JSON.
+- **Header Keamanan, Batas Payload Streaming & Log Bersih:** CSP ketat (`script-src 'self'`), HSTS, `X-Frame-Options: DENY`, batas ukuran body `64 KB` secara *streaming* (memutus stream besar sebelum masuk RAM), rate limit `120/menit` pada `/api/v1/catalog/snapshot`, dan sensor otomatis (redaksi) 22 jenis data sensitif (password, email, cookie, token, IP) di semua log JSON.
 
 ---
 
@@ -305,8 +310,9 @@ npm run dev
 
 ## 17. Testing & Penjaga Kualitas
 
-- **Domain Unit Tests (100% Coverage Wajib):** `idx-rules`, `valuation`, `quality-score`, `simulator`.
-- **Parser & Formatter Tests:** `tradingview-provider`, `formatters`.
+- **Domain Unit Tests (100% Coverage Wajib):** `idx-rules`, `valuation`, `quality-score`, `simulator`, `technical-signal`.
+- **Parser, Overlay & Formatter Tests:** `tradingview-provider`, `catalogOverlay` (sinkronisasi harga live & custom watchlist client), `formatters`.
+- **Resilience & Security Tests (`resilience-and-security.test.ts`):** Anti-prune sync parsial, konsistensi harga live vs edit manual pada `mapRecordToDto`, batas body streaming `413`, dan throttle login per akun (`429`) lintas IP.
 - **API Integration Tests (`api.integration.test.ts`):** Menjalankan seluruh 7 file migrasi SQL pada `node:sqlite` untuk menguji alur Auth, CRUD Watchlist, isolasi anti-IDOR, penggunaan indeks (`EXPLAIN QUERY PLAN`), fallback TradingView → D1 `idx_stocks`, proteksi OWASP, Radar screener, ETag `304`, dan Custom Watchlist.
 
 ```bash
@@ -340,12 +346,11 @@ Pipeline GitHub Actions ([`.github/workflows/ci.yml`](../../.github/workflows/ci
 
 Beberapa hal penting yang perlu diketahui dari implementasi saat ini:
 1. **Belum Ada Fitur Akun Lanjutan:** Belum ada lupa password, verifikasi email, 2FA, atau peran admin berbasis role (admin sync memakai bearer secret `CATALOG_SYNC_SECRET`).
-2. **Halaman Screener SPA Masih Lewat Endpoint Terautentikasi:** `WatchlistPage` dan `RadarPage` memanggil `GET /api/v1/watchlist/catalog` (yang tetap cepat karena membaca snapshot dari KV, tetapi masih query D1 untuk overlay posisi user dan filter di Worker), belum langsung mengambil endpoint publik Edge-cached `/api/v1/catalog/snapshot` dari browser.
-3. **Rate Limit KV Bersifat Eventual:** Counter `get` + `put` di KV tidak atomik sempurna jika diserbu bersamaan dalam milidetik yang sama (cukup untuk proteksi awal; untuk skala besar perlu Cloudflare WAF Rate Limiting).
-4. **Perbedaan Default Mode P/L:** UI browser default ke `BROKER_GROSS` (cocok dengan tampilan Stockbit), sedangkan fungsi domain `calculatePositionSummary` default ke `NET_AFTER_FEES`.
-5. **Cakupan Tes UI:** Belum ada tes E2E browser (Playwright) maupun tes komponen React DOM; tes integrasi API memakai shim `node:sqlite` in-memory.
-6. **Ketergantungan 1 Endpoint Publik:** TradingView scanner adalah endpoint web tidak resmi (tidak punya SLA komersial), sehingga perubahan format di pihak TradingView bisa memengaruhi sinkronisasi live (dimitigasi saat gangguan oleh fallback D1 `idx_stocks` + snapshot KV).
-7. **Sinkronisasi Dokumen Lama:** [ADR-001](../ADR-001-100k-scaling-architecture.md) masih menyebut jadwal Cron lama (`*/15 1-9 UTC`), cache `s-maxage=300`, dan fallback Yahoo Finance yang sudah dihapus.
+2. **Rate Limit KV Bersifat Eventual:** Counter `get` + `put` di KV tidak atomik sempurna jika diserbu bersamaan dalam milidetik yang sama (cukup untuk proteksi awal; untuk skala besar perlu Cloudflare WAF Rate Limiting).
+3. **Perbedaan Default Mode P/L:** UI browser default ke `BROKER_GROSS` (cocok dengan tampilan Stockbit), sedangkan fungsi domain `calculatePositionSummary` default ke `NET_AFTER_FEES`.
+4. **Cakupan Tes UI:** Belum ada tes E2E browser (Playwright) maupun tes komponen React DOM; tes integrasi API memakai shim `node:sqlite` in-memory.
+5. **Ketergantungan 1 Endpoint Publik:** TradingView scanner adalah endpoint web tidak resmi (tidak punya SLA komersial), sehingga perubahan format di pihak TradingView bisa memengaruhi sinkronisasi live (dimitigasi saat gangguan oleh fallback D1 `idx_stocks` + snapshot KV).
+6. **Sinkronisasi Dokumen Lama:** [ADR-001](../ADR-001-100k-scaling-architecture.md) masih menyebut jadwal Cron lama (`*/15 1-9 UTC`), cache `s-maxage=300`, dan fallback Yahoo Finance yang sudah dihapus.
 
 ---
 

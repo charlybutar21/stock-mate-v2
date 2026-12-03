@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import type {
   AddCustomWatchlistStockRequest,
@@ -17,40 +17,14 @@ import type {
 import { isIdxMarketActiveWindow } from '@/shared/domain';
 import { apiRequest } from '@/client/lib/apiClient';
 import {
+  buildMergedCatalog,
+  filterCustomWatchlistFromMerged,
+  filterMergedCatalog,
   queryCatalogSnapshot,
   type CatalogSnapshotResponse,
+  type ClientMarketStockFilterQuery,
+  type MergedCatalogState,
 } from '@/client/lib/catalogOverlay';
-
-function buildCatalogQueryString(query?: Partial<CatalogQuery>): string {
-  const params = new URLSearchParams();
-  if (query?.search) params.set('search', query.search);
-  if (query?.sector) params.set('sector', query.sector);
-  if (query?.valuationStatus) params.set('valuationStatus', query.valuationStatus);
-  if (query?.minMos !== undefined) params.set('minMos', String(query.minMos));
-  if (query?.maxMos !== undefined) params.set('maxMos', String(query.maxMos));
-  if (query?.qualityGrade) params.set('qualityGrade', query.qualityGrade);
-  if (query?.qarpQuadrant) params.set('qarpQuadrant', query.qarpQuadrant);
-  if (query?.signalRegime) params.set('signalRegime', query.signalRegime);
-  if (query?.minFqs !== undefined) params.set('minFqs', String(query.minFqs));
-  if (query?.maxFqs !== undefined) params.set('maxFqs', String(query.maxFqs));
-  if (query?.minProfitability !== undefined) {
-    params.set('minProfitability', String(query.minProfitability));
-  }
-  if (query?.minGrowth !== undefined) params.set('minGrowth', String(query.minGrowth));
-  if (query?.minHealth !== undefined) params.set('minHealth', String(query.minHealth));
-  if (query?.minCashFlow !== undefined) params.set('minCashFlow', String(query.minCashFlow));
-  if (query?.minAdtvBillion !== undefined) {
-    params.set('minAdtvBillion', String(query.minAdtvBillion));
-  }
-  if (query?.minPiotroski !== undefined) params.set('minPiotroski', String(query.minPiotroski));
-  if (query?.excludeHighRiskTrap !== undefined) {
-    params.set('excludeHighRiskTrap', String(query.excludeHighRiskTrap));
-  }
-  if (query?.sort) params.set('sort', query.sort);
-  if (query?.page !== undefined) params.set('page', String(query.page));
-  if (query?.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
-  return params.toString();
-}
 
 const AUTO_REFRESH_INTERVAL_MS = 3 * 60 * 1000; // Auto-refresh personal items every 3 minutes when tab is active
 const CATALOG_SNAPSHOT_STALE_MS = 2 * 60 * 1000;
@@ -76,6 +50,7 @@ export function useWatchlist(query?: Partial<WatchlistQuery>) {
 
   return useQuery<WatchlistItemDto[]>({
     queryKey: ['watchlist', 'list', qs],
+    staleTime: 60_000,
     refetchInterval: () => (isIdxMarketActiveWindow() ? AUTO_REFRESH_INTERVAL_MS : false),
     refetchIntervalInBackground: false,
     queryFn: async () => {
@@ -102,32 +77,91 @@ export function useWatchlistItem(id: string | undefined) {
   });
 }
 
+export function useCustomWatchlists() {
+  return useQuery<CustomWatchlistGroupDto[]>({
+    queryKey: ['watchlist', 'groups'],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const res = await apiRequest<{ groups: CustomWatchlistGroupDto[] }>(
+        '/api/v1/watchlist/groups',
+      );
+      return res.groups;
+    },
+  });
+}
+
 /**
- * Edge-cached IHSG catalog screener hook: fetches the shared CDN/KV snapshot once
- * (`GET /api/v1/catalog/snapshot`, 0 D1 reads) and overlays the logged-in user's
- * personal holdings & custom watchlist memberships client-side in O(N) (<2ms).
+ * Memoizes the merged IHSG universe (Edge snapshot + personal live-price overlay + custom memberships)
+ * ONCE per data refresh so screener, custom watchlists, portfolio, and instant stock detail share
+ * zero-cost O(1)/O(N) lookups without redundant re-merging or D1 queries.
  */
-export function useIdxCatalog(query?: Partial<CatalogQuery>, enabled = true) {
+export function useMergedCatalog(enabled = true) {
   const snapshotQuery = useCatalogSnapshot(enabled);
   const personalQuery = useWatchlist();
   const groupsQuery = useCustomWatchlists();
 
-  const data = useMemo<CatalogResponseDto | undefined>(() => {
+  const merged = useMemo<MergedCatalogState | undefined>(() => {
     if (!snapshotQuery.data) return undefined;
-    return queryCatalogSnapshot(
+    return buildMergedCatalog(
       snapshotQuery.data,
       personalQuery.data ?? [],
       groupsQuery.data ?? [],
-      query,
     );
-  }, [snapshotQuery.data, personalQuery.data, groupsQuery.data, query]);
+  }, [snapshotQuery.data, personalQuery.data, groupsQuery.data]);
 
   return {
-    data,
+    merged,
+    personalItems: personalQuery.data ?? [],
+    customGroups: groupsQuery.data ?? [],
     isLoading: snapshotQuery.isLoading,
+    isPersonalLoading: personalQuery.isLoading,
+    isGroupsLoading: groupsQuery.isLoading,
     isFetching: snapshotQuery.isFetching,
     isError: snapshotQuery.isError,
     refetch: snapshotQuery.refetch,
+  };
+}
+
+/**
+ * Edge-cached IHSG catalog screener hook: filters, sorts, and paginates the memoized merged catalog
+ * in <1ms with 0 Worker CPU and 0 D1 reads per click.
+ */
+export function useIdxCatalog(query?: Partial<CatalogQuery>, enabled = true) {
+  const { merged, isLoading, isFetching, isError, refetch } = useMergedCatalog(enabled);
+
+  const data = useMemo<CatalogResponseDto | undefined>(() => {
+    if (!merged) return undefined;
+    return filterMergedCatalog(merged, query);
+  }, [merged, query]);
+
+  return {
+    data,
+    isLoading,
+    isFetching,
+    isError,
+    refetch,
+  };
+}
+
+/**
+ * Zero-D1 client-side custom watchlist stock list derived directly from the memoized Edge snapshot
+ * + personal overlay, avoiding Worker/D1 round-trips on every search keystroke or sort click.
+ */
+export function useCustomWatchlistStocks(
+  group: CustomWatchlistGroupDto | null,
+  query?: ClientMarketStockFilterQuery,
+) {
+  const { merged, isLoading, isError } = useMergedCatalog(Boolean(group));
+
+  const items = useMemo<MarketStockDto[]>(() => {
+    if (!group || !merged) return [];
+    return filterCustomWatchlistFromMerged(merged, group, query);
+  }, [group, merged, query]);
+
+  return {
+    data: group ? { group, items } : undefined,
+    isLoading: Boolean(group) && isLoading,
+    isError,
   };
 }
 
@@ -167,52 +201,7 @@ export function useEnsureWatchlistItem() {
     onSuccess: (item) => {
       queryClient.setQueryData(['watchlist', 'detail', item.id], item);
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'list'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
     },
-  });
-}
-
-export function useCustomWatchlists() {
-  return useQuery<CustomWatchlistGroupDto[]>({
-    queryKey: ['watchlist', 'groups'],
-    queryFn: async () => {
-      const res = await apiRequest<{ groups: CustomWatchlistGroupDto[] }>(
-        '/api/v1/watchlist/groups',
-      );
-      return res.groups;
-    },
-  });
-}
-
-export function useCustomWatchlistStocks(
-  groupId: string | null,
-  query?: Partial<
-    Pick<
-      CatalogQuery,
-      | 'search'
-      | 'sector'
-      | 'valuationStatus'
-      | 'qualityGrade'
-      | 'minFqs'
-      | 'minMos'
-      | 'maxMos'
-      | 'minAdtvBillion'
-      | 'excludeHighRiskTrap'
-      | 'sort'
-    >
-  >,
-) {
-  const qs = buildCatalogQueryString(query);
-  return useQuery<{ group: CustomWatchlistGroupDto; items: MarketStockDto[] }>({
-    queryKey: ['watchlist', 'group-stocks', groupId, qs],
-    enabled: Boolean(groupId),
-    refetchInterval: () => (isIdxMarketActiveWindow() ? AUTO_REFRESH_INTERVAL_MS : false),
-    refetchIntervalInBackground: false,
-    placeholderData: keepPreviousData,
-    queryFn: () =>
-      apiRequest<{ group: CustomWatchlistGroupDto; items: MarketStockDto[] }>(
-        `/api/v1/watchlist/groups/${encodeURIComponent(groupId!)}/stocks${qs ? `?${qs}` : ''}`,
-      ),
   });
 }
 
@@ -228,8 +217,6 @@ export function useCreateCustomWatchlist() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'groups'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'catalog'] });
     },
   });
 }
@@ -249,7 +236,6 @@ export function useUpdateCustomWatchlist() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'groups'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
     },
   });
 }
@@ -263,8 +249,6 @@ export function useDeleteCustomWatchlist() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'groups'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'catalog'] });
     },
   });
 }
@@ -288,10 +272,8 @@ export function useAddStockToCustomWatchlist() {
       );
       return res.item;
     },
-    onSuccess: (_data, vars) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'groups'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks', vars.groupId] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'catalog'] });
     },
   });
 }
@@ -306,10 +288,8 @@ export function useRemoveStockFromCustomWatchlist() {
           method: 'DELETE',
         },
       ),
-    onSuccess: (_data, vars) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'groups'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks', vars.groupId] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'catalog'] });
     },
   });
 }
@@ -322,9 +302,9 @@ export function useCreateWatchlistItem() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      queryClient.setQueryData(['watchlist', 'detail', data.item.id], data.item);
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'list'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
     },
   });
 }
@@ -340,7 +320,6 @@ export function useUpdateWatchlistItem() {
     onSuccess: (data) => {
       queryClient.setQueryData(['watchlist', 'detail', data.item.id], data.item);
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'list'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
     },
   });
 }
@@ -354,7 +333,6 @@ export function useDeleteWatchlistItem() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist', 'list'] });
-      queryClient.invalidateQueries({ queryKey: ['watchlist', 'group-stocks'] });
     },
   });
 }
@@ -380,6 +358,7 @@ export function useSyncAllWatchlist() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['watchlist'] });
+      queryClient.invalidateQueries({ queryKey: ['catalog', 'snapshot'] });
     },
   });
 }

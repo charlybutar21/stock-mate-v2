@@ -208,10 +208,14 @@ export function calculateValuation(input: ValuationInput): ValuationSummary {
   const terminalGrowthPct = input.terminalGrowthPct ?? DEFAULT_TERMINAL_GROWTH_PCT;
 
   // Actual Market Ratios
-  const currentPer = eps !== null && eps > 0 ? round2(input.currentPrice / eps) : null;
-  const currentPbv = bvps !== null && bvps > 0 ? round2(input.currentPrice / bvps) : null;
+  const currentPer =
+    input.currentPrice > 0 && eps !== null && eps > 0 ? round2(input.currentPrice / eps) : null;
+  const currentPbv =
+    input.currentPrice > 0 && bvps !== null && bvps > 0 ? round2(input.currentPrice / bvps) : null;
   const dividendYieldPct =
-    dps !== null && dps > 0 ? round2((dps / input.currentPrice) * 100) : 0;
+    input.currentPrice > 0 && dps !== null && dps > 0
+      ? round2((dps / input.currentPrice) * 100)
+      : 0;
   const pegRatio =
     currentPer !== null && epsGrowthPct !== null && epsGrowthPct > 0
       ? round2(currentPer / epsGrowthPct)

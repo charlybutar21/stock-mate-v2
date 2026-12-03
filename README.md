@@ -72,23 +72,27 @@ The frontend adopts a compact, mobile-first Stockbit/Ajaib-inspired interface wi
 
 ## 3. Features and Capabilities
 
-### 3.1 Portfolio Workspace, All IHSG Screener & Custom Watchlists
-- **Portfolio-First Landing (`/watchlist`):** Defaults to owned holdings (`ownedLots > 0`) with summary KPIs (Market Value, Invested Capital, Unrealized P/L in IDR & %), privacy masking (`Rp •••••••`), and a persisted **Broker Gross vs Net After Fees** mode switcher ([`WatchlistPage.tsx`](src/client/features/watchlist/WatchlistPage.tsx), [`useCalcMode.tsx`](src/client/lib/useCalcMode.tsx)).
+### 3.1 Portfolio Workspace (`/portfolio`)
+- **Dedicated Portfolio Bounded Context (`/portfolio`, default landing):** Focuses exclusively on owned holdings (`ownedLots > 0`) with Portfolio-only KPIs — **Portfolio Value + Unrealized P/L**, **Invested Capital + Holdings/Lots**, **Portfolio Valuation Mix** (Undervalued / Fairly Valued / Overvalued holdings), and **Average Quality Score** — plus privacy masking (`Rp •••••••`), a persisted **Broker Gross vs Net After Fees** switcher, and live Edge-synced pricing ([`PortfolioPage.tsx`](src/client/features/portfolio/PortfolioPage.tsx), [`PortfolioOverviewSection.tsx`](src/client/features/watchlist/PortfolioOverviewSection.tsx), [`useCalcMode.tsx`](src/client/lib/useCalcMode.tsx)).
 - **Allocation Risk X-Ray:** Compact 1-line concentration status bar expanding into dual interactive SVG donut charts flagging single-stock concentration (`> 25%`) and sector concentration (`> 40%`) when holding ≥ 2 stocks ([`PortfolioRiskXrayCard.tsx`](src/client/features/watchlist/PortfolioRiskXrayCard.tsx)).
-- **All IHSG Stocks Tab:** Paginated (`10 / 50 / 100` rows, default `10`) view of all active 4-letter IHSG common stocks with intraday `openPrice`, `dailyChange`, `dailyChangePct`, Fair Value Moderate, MoS %, FQS Grade, and Value Trap indicators.
-- **Custom Watchlists:** Create up to **30** named lists with up to **100** tickers each, quick-add via live search autocomplete, or toggle membership from any stock row ([`custom-watchlist-use-cases.ts`](src/server/modules/watchlist/application/custom-watchlist-use-cases.ts)).
 
-### 3.2 Stock Detail & Live What-If Valuation Workbench
-- **Deep-Dive View (`/watchlist/:id`):** Displays market ratios (P/E, P/B, Dividend Yield, PEG), Core-3 Fair Value cards (Relative P/E, Relative P/B, 5-Year Simple DCF) with visual `Conservative / Moderate / Optimistic` range bar ([`FairValueRangeBar.tsx`](src/client/features/watchlist/FairValueRangeBar.tsx)), ROE/DER badges, Value Trap Shield, and full 4-pillar FQS breakdown ([`StockDetailPage.tsx`](src/client/features/watchlist/StockDetailPage.tsx)).
-- **Interactive What-If Sliders/Inputs:** Adjust `targetPer`, `targetPbv`, and `discountRatePct` in real time client-side and optionally save overrides to D1.
-- **Multi-Entry Tranche Ledger:** Manage up to **20** buy entries with 2-decimal fixed-point precision (`avg_buy_price_x100`) and Stockbit auto-formatting (`4,825.67`).
+### 3.2 Watchlist Workspace (`/watchlist`)
+- **Focused Candidate & Custom List Hub (`/watchlist`):** Cleanly separated from Portfolio and Screener — manages user-created **Custom Watchlists** (up to **30** named lists with up to **100** tickers each) alongside **Tracked Candidates** (`ownedLots === 0`) with live quick-add search autocomplete and 100% client-side Edge snapshot filtering (zero Worker/D1 catalog reads per list click) ([`WatchlistPage.tsx`](src/client/features/watchlist/WatchlistPage.tsx), [`custom-watchlist-use-cases.ts`](src/server/modules/watchlist/application/custom-watchlist-use-cases.ts)).
 
-### 3.3 Radar — 4-Track Fundamental Quality & QARP Screener
-- **Institutional Screener (`/radar`):** Screens the active IHSG universe with 4 interactive KPI quick-filter cards and **5 one-click smart presets** (*All Stocks*, *Prime Opportunity*, *Compounders*, *Fortress Cash*, *GARP*) plus collapsible pillar, ADTV liquidity, and Piotroski F-Score filters ([`RadarPage.tsx`](src/client/features/radar/RadarPage.tsx), [`RadarFilterPanel.tsx`](src/client/features/radar/RadarFilterPanel.tsx)).
-- **Inline Quality X-Ray:** Inspect any stock's 4 pillar scores, accounting track, applied weak-link caps, Altman Z-Score, and Piotroski F-Score in a modal before opening detail or simulator.
+### 3.3 IHSG Screener — Quality, Value & Momentum (`/screener`, `/radar` redirect)
+- **Single Unified IHSG Screener (`/screener`):** Eliminates the old redundant split between "All IHSG" and "Radar". Screens ~900 active 4-letter IHSG common stocks directly from the Edge-cached `/api/v1/catalog/snapshot` with **5 beginner-friendly smart presets** (*All Stocks*, *Prime Opportunity*, *Compounders*, *Fortress Cash*, *GARP*) accompanied by plain-language explanations, 4 interactive KPI quick-filter cards, and collapsible pillar, liquidity (ADTV), Piotroski F-Score, and Value Trap Shield filters ([`RadarPage.tsx`](src/client/features/radar/RadarPage.tsx), [`RadarFilterPanel.tsx`](src/client/features/radar/RadarFilterPanel.tsx)).
+- **Inline Quality X-Ray & Zero-Write Navigation:** Inspect any stock's 4 pillar scores, accounting track, applied weak-link caps, Altman Z-Score, and Piotroski F-Score inline, or click straight into `/stocks/:ticker` (0 D1 writes on read) or `/simulator?ticker=`.
 
-### 3.4 Position-Linked IDX Simulator
-- **4 Trade Planning Modes (`/simulator`):** Seeded automatically from any tracked stock with configurable Buy Fee (`0.15%`), Sell Fee (`0.25%`), and optional Bea Materai (`Rp 10,000` when `> Rp 10M`) ([`SimulatorPage.tsx`](src/client/features/simulator/SimulatorPage.tsx)):
+### 3.4 Stock Detail & 4-Tab Research Workbench (`/stocks/:ticker` & `/watchlist/:id`)
+- **Zero-Write Instant Detail (`/stocks/:ticker`):** Opens any IHSG stock immediately from the Edge snapshot without creating a D1 database row until the user explicitly saves custom assumptions, a buy position, or an investment thesis (backward-compatible `/watchlist/:id` remains supported) ([`StockDetailPage.tsx`](src/client/features/watchlist/StockDetailPage.tsx)).
+- **Balanced 4-Tab Layout with IDX-Standard Labels & Beginner Tooltips:**
+  1. **Overview:** Decision card (Valuation Status, MoS %, FQS Grade, Technical Signal, Fair Value range bar, Value Trap Shield, single non-duplicated Liquidity & Risk strip).
+  2. **Fundamentals & Valuation:** Standardized IDX ratios (`PER`, `PBV`, `ROE`, `DER`, `Dividend Yield`, `PEG`, `EPS`, `BVPS`, `DPS`), live client-side What-If sliders (`targetPer`, `targetPbv`, `discountRatePct`), and 4-pillar FQS breakdown.
+  3. **Technical & Performance:** Multi-period performance vs IHSG (`Alpha` with tooltip), Trend & Momentum Score (`TMS`), Moving Averages (`EMA20`, `EMA50`, `SMA200`), `RSI 14`, `MACD`, `ADX 14`, `ATR 14`, and Support/Resistance — all localized with beginner-friendly `?` tooltips.
+  4. **My Position & Notes:** Multi-entry tranche ledger (up to **20** buy entries with 2-decimal fixed-point precision `avg_buy_price_x100` and Stockbit auto-formatting `4,825.67`), target buy price, and investment thesis.
+
+### 3.5 Universal IDX Trade Simulator (`/simulator`)
+- **Works for All ~900 IHSG Stocks (`/simulator`):** Includes a universal searchable stock picker spanning **Portfolio holdings + all active IHSG stocks** (supporting `/simulator?ticker=BBCA` and `/simulator?stockId=...`) so beginners can plan trades immediately without first owning shares, paired with a collapsible Broker Fees (`0.15%` / `0.25%`) & Bea Materai (`Rp 10,000` when `> Rp 10M`) drawer ([`SimulatorPage.tsx`](src/client/features/simulator/SimulatorPage.tsx)):
   1. **Average Down (Forward):** Up to 5 planned buy tranches, exact Real IDX Tick BEP, gain-to-BEP before vs after, and Fair Value / Average-Up guardrails.
   2. **Pyramiding Buy:** 3-stage tick-aligned limit buy plan (`20/30/50`, `33/33/34`, `15/35/50`) with cash & stamp duty budget reconciliation.
   3. **Take-Profit Ladder:** 1–5 exit rungs (1-click auto-fill from Fair Value range) tracking remaining effective cost and **100% Free-Ride** status.
@@ -106,10 +110,11 @@ The frontend adopts a compact, mobile-first Stockbit/Ajaib-inspired interface wi
 | :--- | :---: | :--- | :--- |
 | `/login` | `GuestOnly` | [`LoginPage.tsx`](src/client/features/auth/LoginPage.tsx) | Email/password login, theme & language switchers |
 | `/register` | `GuestOnly` | [`RegisterPage.tsx`](src/client/features/auth/RegisterPage.tsx) | Account creation + automatic session issuance |
-| `/watchlist` | `RequireAuth` | [`WatchlistPage.tsx`](src/client/features/watchlist/WatchlistPage.tsx) | Portfolio holdings, Allocation X-Ray, All IHSG screener, Custom Watchlists |
-| `/watchlist/:id` | `RequireAuth` | [`StockDetailPage.tsx`](src/client/features/watchlist/StockDetailPage.tsx) | Core-3 valuation, what-if workbench, FQS breakdown, multi-tranche editor |
-| `/radar` | `RequireAuth` | [`RadarPage.tsx`](src/client/features/radar/RadarPage.tsx) | 4-track FQS & QARP screener, smart presets, Quality X-Ray modal |
-| `/simulator` | `RequireAuth` | [`SimulatorPage.tsx`](src/client/features/simulator/SimulatorPage.tsx) | Forward Average Down, Pyramiding, Take-Profit Ladder, Goal-Seek |
+| `/portfolio` | `RequireAuth` | [`PortfolioPage.tsx`](src/client/features/portfolio/PortfolioPage.tsx) | Default landing — owned holdings, Portfolio KPIs, Valuation Mix, Allocation X-Ray |
+| `/watchlist` | `RequireAuth` | [`WatchlistPage.tsx`](src/client/features/watchlist/WatchlistPage.tsx) | Custom Watchlists (up to 30) & Tracked Candidates (`ownedLots === 0`) |
+| `/screener` *(alias `/radar`)* | `RequireAuth` | [`RadarPage.tsx`](src/client/features/radar/RadarPage.tsx) | Unified IHSG Screener (Core-3 Value, 4-Track FQS, QARP presets, Quality X-Ray) |
+| `/stocks/:ticker` *(alias `/watchlist/:id`)* | `RequireAuth` | [`StockDetailPage.tsx`](src/client/features/watchlist/StockDetailPage.tsx) | Zero-write instant 4-tab workbench (Overview, Fundamentals & Valuation, Technical & Performance, My Position & Notes) |
+| `/simulator` | `RequireAuth` | [`SimulatorPage.tsx`](src/client/features/simulator/SimulatorPage.tsx) | Universal IHSG Simulator (Forward Average Down, Pyramiding, Take-Profit Ladder, Goal-Seek) |
 
 ---
 
@@ -139,13 +144,12 @@ The frontend adopts a compact, mobile-first Stockbit/Ajaib-inspired interface wi
 
 ```mermaid
 flowchart LR
-    Start["1. Authenticate<br/>(Login / Register)"] --> Screen["2. Screen IHSG Universe<br/>(Radar Presets or All Stocks)"]
-    Screen --> Xray["3. Inspect Quality X-Ray<br/>(4-Track FQS + Value Trap Shield)"]
-    Xray --> Ensure["4. Ensure Personal Stock<br/>(POST /api/v1/watchlist/ensure)"]
-    Ensure --> Workbench["5. Customize Fair Value<br/>(What-If P/E, P/B, DCF in Detail)"]
-    Workbench --> Simulate["6. Plan Execution in Simulator<br/>(Average Down / Pyramiding /<br/>Take-Profit / Goal-Seek)"]
-    Simulate --> Ledger["7. Record Buy Tranches<br/>(PATCH /api/v1/watchlist/:id)"]
-    Ledger --> Monitor["8. Monitor Portfolio &<br/>Concentration X-Ray"]
+    Start["1. Authenticate<br/>(Login / Register)"] --> Screen["2. Screen IHSG Universe<br/>(/screener · Edge Snapshot)"]
+    Screen --> Detail["3. Instant Stock Analysis<br/>(/stocks/:ticker · 0 D1 Writes)"]
+    Detail --> Watch["4. Bookmark or Customize<br/>(/watchlist · Lazy Persist on Save)"]
+    Watch --> Simulate["5. Plan Execution in Simulator<br/>(/simulator · Any IHSG Ticker)"]
+    Simulate --> Ledger["6. Record Buy Tranches<br/>(PATCH /api/v1/watchlist/:id)"]
+    Ledger --> Monitor["7. Monitor Holdings & Risk<br/>(/portfolio · Allocation X-Ray)"]
 ```
 
 ### 6.2 Background IHSG Catalog Sync & Snapshot Serving Flow
@@ -182,7 +186,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart TB
-    Browser["React 19 SPA (Code-Split)<br/>Watchlist · Stock Detail · Radar · Simulator"]
+    Browser["React 19 SPA (Code-Split · Zero-Zod Client)<br/>Portfolio · Watchlist · Screener · Stock Detail · Simulator"]
 
     subgraph Edge["Cloudflare Edge"]
         Assets["Static Assets<br/>(index.html + public/_headers)"]
@@ -263,26 +267,28 @@ stock-mate-v2/
 │   └── load-test.k6.js                # Staged k6 load test (smoke, stress_10k, scale_100k)
 ├── src/
 │   ├── shared/                        # Isomorphic code shared by Server & Client
-│   │   ├── contracts/                 # Zod validation schemas & DTO interfaces
-│   │   └── domain/                    # Pure financial engines (100% test coverage)
+│   │   ├── contracts/                 # Zod validation schemas (server) & DTO interfaces
+│   │   ├── domain/                    # Pure financial engines (100% test coverage)
+│   │   └── market-filter.ts           # Shared server/client catalog filter, sort & summary engine
 │   ├── server/                        # Cloudflare Worker backend (Hono + Drizzle)
 │   │   ├── index.ts                   # createApp(), global middleware, health, snapshot, Cron
-│   │   ├── shared/                    # DB schema, auth/CSRF/rate-limit/problem MW, logger, cache, circuit breaker
+│   │   ├── shared/                    # DB schema, auth/CSRF/rate-limit/problem/streaming body MW, logger, cache, circuit breaker
 │   │   ├── modules/
-│   │   │   ├── auth/                  # domain, application use cases, D1 repo, WebCryptoHasher, routes
+│   │   │   ├── auth/                  # domain, application use cases, D1 repo, WebCryptoHasher, routes (IP + per-account throttle)
 │   │   │   ├── watchlist/             # domain, watchlist/catalog/custom use cases, D1 repos, SnapshotStore, routes
 │   │   │   └── market-data/           # domain types/sectors, GetIdxQuoteUseCase (D1 fallback), TradingView, routes
-│   │   └── __tests__/                 # API integration (node:sqlite) & provider parser tests
-│   └── client/                        # React 19 SPA
+│   │   └── __tests__/                 # API integration (node:sqlite), resilience/security & provider parser tests
+│   └── client/                        # React 19 SPA (zero runtime Zod in browser bundle)
 │       ├── App.tsx & main.tsx         # Providers, ErrorBoundary, lazy routes
-│       ├── components/ui/             # AppShell, ErrorBoundary, primitives, IntradayPriceCell, CalcModeSwitcher
+│       ├── components/ui/             # AppShell (4-menu DDD nav), ErrorBoundary, primitives, IntradayPriceCell, CalcModeSwitcher
 │       ├── features/
 │       │   ├── auth/                  # LoginPage, RegisterPage, useAuth
-│       │   ├── watchlist/             # WatchlistPage, StockDetailPage, PortfolioRiskXrayCard, modals, useWatchlist
-│       │   ├── radar/                 # RadarPage, RadarFilterPanel, RadarResultsList, QualityBreakdownCard
-│       │   └── simulator/             # SimulatorPage, ForwardTab, PyramidingTab, TakeProfitTab, GoalSeekTab
+│       │   ├── portfolio/             # PortfolioPage (owned holdings, Valuation Mix, Allocation X-Ray)
+│       │   ├── watchlist/             # WatchlistPage (custom lists + candidates), 4-tab StockDetailPage, modals, useWatchlist
+│       │   ├── radar/                 # RadarPage (unified IHSG Screener), RadarFilterPanel, RadarResultsList, QualityBreakdownCard
+│       │   └── simulator/             # Universal SimulatorPage, ForwardTab, PyramidingTab, TakeProfitTab, GoalSeekTab
 │       ├── i18n/                      # Lazy-loaded en.ts & id.ts dictionaries + useI18n
-│       └── lib/                       # apiClient, Stockbit formatters, theme/privacy/calcMode/toast contexts
+│       └── lib/                       # apiClient (20s timeout), catalogOverlay, Stockbit formatters, theme/privacy/calcMode/toast contexts
 ├── wrangler.jsonc                     # Cloudflare Workers, D1, KV, Assets & Cron configuration
 ├── vite.config.ts                     # Vite + Cloudflare plugin + manual vendor chunking
 ├── vitest.config.ts                   # Vitest config & 100% domain coverage threshold
@@ -321,9 +327,9 @@ Base path: `/api/v1` — all errors conform to **RFC 7807 (`application/problem+
 | :--- | :--- | :---: | :---: | :--- |
 | `GET` | `/api/v1/health/live` | Public | — | Worker liveness probe (0 D1 hits) |
 | `GET` | `/api/v1/health` · `/api/v1/health/ready` | Public | — | D1 connectivity readiness probe (`SELECT 1`) |
-| `GET` | `/api/v1/catalog/snapshot` | Public | — | Edge-cached precomputed IHSG catalog (`ETag`/`304`) |
+| `GET` | `/api/v1/catalog/snapshot` | Public | `120/min` IP | Edge-cached precomputed IHSG catalog (`ETag`/`304`) |
 | `POST` | `/api/v1/auth/register` | Public | `15/min` IP | Register account (neutral anti-enumeration error) & set cookies |
-| `POST` | `/api/v1/auth/login` | Public | `15/min` IP | Verify PBKDF2-SHA256, prune `>5` sessions, set cookies |
+| `POST` | `/api/v1/auth/login` | Public | `15/min` IP + `10/15m` account | Verify PBKDF2-SHA256, prune `>5` sessions, set cookies |
 | `POST` | `/api/v1/auth/logout` | Idempotent | — | Revoke access `sid` + delete D1 session + clear cookies (`204`) |
 | `GET` | `/api/v1/auth/me` | Cookie | — | Return current user (`0` D1 hits via HS256 fast-path) |
 | `GET` / `POST` | `/api/v1/watchlist` | Cookie | — | List (`LEFT JOIN`, 0 N+1) or create personal tracked stock |
@@ -384,7 +390,7 @@ Stock-Mate v2 implements OWASP ASVS-aligned security controls across transport, 
   - Blocks cross-origin `Origin`, cross-origin `Referer`, and non-`same-origin`/`none` `Sec-Fetch-Site` on mutating requests.
   - Requires at least one same-origin proof (`Origin`, `Referer`, `Sec-Fetch-Site: same-origin`, or `X-Requested-With: StockMate`) on every cookie-authenticated mutating request.
 - **Authorization & Anti-IDOR:** Every watchlist and custom-watchlist query/mutation scopes strictly by `userId` and returns `404 Not Found` (never `403`) for nonexistent or foreign IDs to avoid resource existence leakage.
-- **Input & Payload Hardening:** Strict Zod v4 validation at route boundaries, `Content-Type: application/json` enforcement (`415`), `64 KB` body cap (`413`) verified on buffered bytes, and Drizzle parameterized queries preventing SQL injection.
+- **Input & Payload Hardening:** Strict Zod v4 validation at route boundaries, `Content-Type: application/json` enforcement (`415`), streaming `64 KB` body cap (`413`) that aborts oversized chunked streams early before buffering into RAM, per-account brute-force throttling on `/login` (`10` attempts / `15m` keyed by SHA-256 email hash), `120/min` IP rate limit on `/catalog/snapshot`, and Drizzle parameterized queries preventing SQL injection.
 - **Security Headers ([`public/_headers`](public/_headers) & Hono `secureHeaders`):** Strict `Content-Security-Policy` (`script-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy`.
 - **PII-Redacted Structured Logging ([`logger.ts`](src/server/shared/logger.ts)):** Recursively redacts 22 sensitive keys (`password`, `email`, cookies, tokens, API keys, secrets, client IPs) and sanitizes `x-correlation-id` against log injection.
 
@@ -470,8 +476,11 @@ Stock-Mate v2 enforces automated quality gates using **Vitest 4** (`environment:
 | [`valuation.test.ts`](src/shared/domain/__tests__/valuation.test.ts) | Core-3 valuation | Relative P/E, P/B, DCF growth clamping, banking DER, sub-50 stocks, Value Trap Shield |
 | [`quality-score.test.ts`](src/shared/domain/__tests__/quality-score.test.ts) | 4-Track FQS v2 | Interpolation, all 4 tracks, S–E grading, all 7 weak-link caps, QARP quadrants & rank |
 | [`simulator.test.ts`](src/shared/domain/__tests__/simulator.test.ts) | Simulator & Risk | Golden cases for Forward, Goal-Seek, Pyramiding, Take-Profit Free-Ride, Portfolio Risk X-Ray |
+| [`technical-signal.test.ts`](src/shared/domain/__tests__/technical-signal.test.ts) | Technical & TMS | Trend & Momentum Score (TMS), signal bands, EMA/RSI/MACD/ADX/ATR edge cases |
+| [`catalogOverlay.test.ts`](src/client/lib/__tests__/catalogOverlay.test.ts) | Edge overlay & accuracy | Live Edge price priority over stale personal rows, manual-override intraday suppression, client custom-list filtering |
 | [`tradingview-provider.test.ts`](src/server/__tests__/tradingview-provider.test.ts) | TradingView parser | 33-column parsing, banking DER rule, Property sector override, turnaround extremes |
 | [`formatters.test.ts`](src/client/lib/__tests__/formatters.test.ts) | Client formatters | Stockbit IDR/number formatting & EN/ID pasted price normalization |
+| [`resilience-and-security.test.ts`](src/server/__tests__/resilience-and-security.test.ts) | Resilience & security | Anti-prune partial-sync guard, `mapRecordToDto` live-price & manual-edit consistency, streaming `413` body cap, distributed-IP per-account login `429` |
 | [`api.integration.test.ts`](src/server/__tests__/api.integration.test.ts) | Full API integration | Runs all 7 SQL migrations against `node:sqlite` ([`d1-test-helper.ts`](src/server/__tests__/d1-test-helper.ts)); verifies Auth lifecycle, Watchlist CRUD, anti-IDOR, `EXPLAIN QUERY PLAN` index usage, TradingView + D1 `idx_stocks` quote fallback, OWASP controls (CSP/CSRF/413/415/429/session fixation/max-5 cap), Catalog/Radar filtering, Edge `ETag`/`304`, and Custom Watchlists |
 
 ### Coverage & Pre-Merge Verification
@@ -513,8 +522,7 @@ The following limitations and technical debt items were directly verified in the
 
 | Category | Observation / Limitation | Reference |
 | :--- | :--- | :--- |
-| **Auth & Account Management** | No password reset, email verification, MFA, OAuth, or RBAC user roles. Admin catalog sync relies on a shared bearer secret (`CATALOG_SYNC_SECRET`), and is open to any authenticated user when unset. | [`auth-routes.ts`](src/server/modules/auth/infra/auth-routes.ts), [`watchlist-routes.ts`](src/server/modules/watchlist/infra/watchlist-routes.ts#L203-L210) |
-| **Client Catalog Edge Utilization** | The SPA (`WatchlistPage`, `RadarPage`) queries authenticated `GET /api/v1/watchlist/catalog` rather than consuming public Edge-cached `GET /api/v1/catalog/snapshot` directly from the browser. Although `/watchlist/catalog` reads the snapshot from `CatalogSnapshotStore` (KV/hot cache, 0 D1 catalog reads), it still executes D1 reads for the user's personal items/groups and filters/sorts ~900 stocks in the Worker per request. | [`useWatchlist.ts`](src/client/features/watchlist/useWatchlist.ts#L86-L97), [`watchlist-catalog-use-cases.ts`](src/server/modules/watchlist/application/watchlist-catalog-use-cases.ts#L624-L706) |
+| **Auth & Account Management** | No password reset, email verification, MFA, OAuth, or RBAC user roles. Admin catalog sync relies on a shared bearer secret (`CATALOG_SYNC_SECRET`), and is open to any authenticated user when unset. | [`auth-routes.ts`](src/server/modules/auth/infra/auth-routes.ts), [`watchlist-routes.ts`](src/server/modules/watchlist/infra/watchlist-routes.ts) |
 | **Rate-Limit Atomicity** | `STOCK_MATE_KV` rate-limit counters use non-atomic `get` + `put` operations (eventually consistent across PoPs; small burst overshoot possible under high concurrency). | [`rate-limit-mw.ts`](src/server/shared/http/rate-limit-mw.ts#L69-L86) |
 | **Portfolio Accounting Depth** | Holdings model current snapshot tranches (`holding_tranches_json`, max 20) without historical buy/sell ledger, realized P&L tracking, dividend income tracking, or automatic corporate action adjustments (splits/rights). | [`schema.ts`](src/server/shared/db/schema.ts), [`simulator.ts`](src/shared/domain/simulator.ts) |
 | **Calculation Mode Default Difference** | Client UI defaults to `BROKER_GROSS` (`useCalcMode.tsx`), whereas domain function `calculatePositionSummary()` defaults to `NET_AFTER_FEES` (`simulator.ts`). | [`useCalcMode.tsx`](src/client/lib/useCalcMode.tsx#L12), [`simulator.ts`](src/shared/domain/simulator.ts#L302) |

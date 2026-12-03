@@ -1,6 +1,6 @@
 import { TrendingDown, TrendingUp } from 'lucide-react';
 import type { IhsgBenchmarkDto, PerformanceDto } from '@/shared/contracts';
-import { Badge, Card, cn } from '@/client/components/ui/primitives';
+import { Badge, Card, cn, TermTooltip } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import { formatPercent } from '@/client/lib/formatters';
 
@@ -139,7 +139,7 @@ export function PerformanceSection({
                         alpha >= 0 ? 'text-positive-700' : 'text-negative-600',
                       )}
                     >
-                      <span>Alpha</span>
+                      <TermTooltip label="Alpha" definition={t.glossary.alphaVsIhsg} />
                       <span>{formatPercent(alpha, true)}</span>
                     </div>
                   )}

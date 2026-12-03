@@ -1,4 +1,5 @@
 import type { CatalogSummaryDto, IhsgBenchmarkDto, MarketStockDto } from '@/shared/contracts';
+import { computeCatalogSummary } from '@/shared/market-filter';
 import type { IdxStockRecord } from '../domain/watchlist.types';
 import { mapIdxStockToMarketDto } from '../application/watchlist-catalog-use-cases';
 import {
@@ -60,42 +61,10 @@ export function buildCatalogSnapshot(
     mapIdxStockToMarketDto(stock, [], syncedAtMs),
   );
 
-  const summary: CatalogSummaryDto = {
-    totalStocks: items.length,
-    undervalued: 0,
-    fairlyValued: 0,
-    overvalued: 0,
-    insufficientData: 0,
-    qualityScored: 0,
-    eliteQuality: 0,
-    strongQuality: 0,
-    primeOpportunities: 0,
-    strongBullish: 0,
-    constructive: 0,
-    neutralSignal: 0,
-    cautionSignal: 0,
-    lastSyncedAt: syncedAtMs > 0 ? new Date(syncedAtMs).toISOString() : null,
-  };
-
-  for (const item of items) {
-    if (item.valuation.valuationStatus === 'UNDERVALUED') summary.undervalued += 1;
-    else if (item.valuation.valuationStatus === 'FAIRLY_VALUED') summary.fairlyValued += 1;
-    else if (item.valuation.valuationStatus === 'OVERVALUED') summary.overvalued += 1;
-    else summary.insufficientData += 1;
-
-    if (item.quality.score !== null) {
-      summary.qualityScored += 1;
-      if (item.quality.grade === 'S') summary.eliteQuality += 1;
-      else if (item.quality.grade === 'A') summary.strongQuality += 1;
-    }
-    if (item.quality.qarpQuadrant === 'PRIME_OPPORTUNITY') {
-      summary.primeOpportunities += 1;
-    }
-    if (item.signal.regime === 'STRONG_BULLISH') summary.strongBullish += 1;
-    else if (item.signal.regime === 'CONSTRUCTIVE') summary.constructive += 1;
-    else if (item.signal.regime === 'NEUTRAL') summary.neutralSignal += 1;
-    else if (item.signal.regime === 'CAUTION') summary.cautionSignal += 1;
-  }
+  const summary = computeCatalogSummary(
+    items,
+    syncedAtMs > 0 ? new Date(syncedAtMs).toISOString() : null,
+  );
 
   return {
     version: 1,

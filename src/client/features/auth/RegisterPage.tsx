@@ -1,12 +1,13 @@
 import { Eye, EyeOff, TrendingUp } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { registerRequestSchema } from '@/shared/contracts';
 import { LanguageSwitcher, ThemeSwitcher } from '@/client/components/ui/AppShell';
 import { Button, Card, Field, Input } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import { ApiClientError } from '@/client/lib/apiClient';
 import { useRegister } from './useAuth';
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function RegisterPage() {
   const { t } = useI18n();
@@ -27,22 +28,21 @@ export function RegisterPage() {
     setFieldErrors({});
     setFormError(null);
 
-    const parsed = registerRequestSchema.safeParse({ name, email, password });
+    const cleanName = name.trim();
+    const normalizedEmail = email.trim().toLowerCase();
     const next: Record<string, string> = {};
-    if (!parsed.success) {
-      for (const issue of parsed.error.issues) {
-        const key = String(issue.path[0] ?? '');
-        if (key === 'name' && !next.name) {
-          next.name = t.auth.errors.nameTooShort;
-        } else if (key === 'email' && !next.email) {
-          next.email = t.auth.errors.invalidEmail;
-        } else if (key === 'password' && !next.password) {
-          if (issue.message.includes('8')) next.password = t.auth.errors.passwordMin;
-          else if (issue.message.includes('letter')) next.password = t.auth.errors.passwordLetter;
-          else if (issue.message.includes('digit')) next.password = t.auth.errors.passwordDigit;
-          else next.password = t.auth.errors.passwordMin;
-        }
-      }
+    if (cleanName.length < 2 || cleanName.length > 80) {
+      next.name = t.auth.errors.nameTooShort;
+    }
+    if (!SIMPLE_EMAIL_REGEX.test(normalizedEmail)) {
+      next.email = t.auth.errors.invalidEmail;
+    }
+    if (password.length < 8) {
+      next.password = t.auth.errors.passwordMin;
+    } else if (!/[A-Za-z]/.test(password)) {
+      next.password = t.auth.errors.passwordLetter;
+    } else if (!/[0-9]/.test(password)) {
+      next.password = t.auth.errors.passwordDigit;
     }
     if (password !== confirmPassword) {
       next.confirmPassword = t.auth.passwordMismatch;
@@ -56,8 +56,8 @@ export function RegisterPage() {
     }
 
     try {
-      await register.mutateAsync(parsed.data!);
-      navigate('/watchlist', { replace: true });
+      await register.mutateAsync({ name: cleanName, email: normalizedEmail, password });
+      navigate('/portfolio', { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
         if (err.problem?.errors) {

@@ -1,12 +1,13 @@
 import { Eye, EyeOff, TrendingUp } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { loginRequestSchema } from '@/shared/contracts';
 import { LanguageSwitcher, ThemeSwitcher } from '@/client/components/ui/AppShell';
 import { Button, Card, Field, Input } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import { ApiClientError } from '@/client/lib/apiClient';
 import { useLogin } from './useAuth';
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LoginPage() {
   const { t } = useI18n();
@@ -24,24 +25,22 @@ export function LoginPage() {
     setFieldErrors({});
     setFormError(null);
 
-    const parsed = loginRequestSchema.safeParse({ email, password });
-    if (!parsed.success) {
-      const next: Record<string, string> = {};
-      for (const issue of parsed.error.issues) {
-        const key = String(issue.path[0] ?? '');
-        if (key === 'email' && !next.email) {
-          next.email = t.auth.errors.invalidEmail;
-        } else if (key === 'password' && !next.password) {
-          next.password = t.auth.errors.passwordRequired;
-        }
-      }
+    const normalizedEmail = email.trim().toLowerCase();
+    const next: Record<string, string> = {};
+    if (!SIMPLE_EMAIL_REGEX.test(normalizedEmail)) {
+      next.email = t.auth.errors.invalidEmail;
+    }
+    if (!password) {
+      next.password = t.auth.errors.passwordRequired;
+    }
+    if (Object.keys(next).length > 0) {
       setFieldErrors(next);
       return;
     }
 
     try {
-      await login.mutateAsync(parsed.data);
-      navigate('/watchlist', { replace: true });
+      await login.mutateAsync({ email: normalizedEmail, password });
+      navigate('/portfolio', { replace: true });
     } catch (err) {
       if (err instanceof ApiClientError) {
         setFormError(err.message);

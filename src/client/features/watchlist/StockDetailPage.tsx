@@ -1,7 +1,9 @@
 import {
+  Activity,
   ArrowLeft,
+  BarChart3,
+  Briefcase,
   Calculator,
-  CheckCircle2,
   Clock,
   Info,
   Pencil,
@@ -10,9 +12,10 @@ import {
   Save,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import {
   buildStockQuickSummary,
   calculateRadarSignal,
@@ -22,11 +25,12 @@ import {
   type RoeQualityFlag,
   type ValueTrapRiskLevel,
 } from '@/shared/domain';
-import type { IdxMarketQuoteDto } from '@/shared/contracts';
+import type { IdxMarketQuoteDto, MarketStockDto, WatchlistItemDto } from '@/shared/contracts';
 import {
   Badge,
   Button,
   Card,
+  cn,
   Field,
   Input,
   SectionHeader,
@@ -44,6 +48,12 @@ import {
   formatShortDate,
 } from '@/client/lib/formatters';
 import { useToast } from '@/client/lib/useToast';
+import { statusTone } from '@/client/lib/valuationTone';
+import { QualityBreakdownCard } from '@/client/features/radar/QualityBreakdownCard';
+import { QualityScoreBadge } from '@/client/features/radar/QualityScoreBadge';
+import { SignalBadge, SignalMethodologyModal } from '@/client/features/radar/SignalBadge';
+import { AddToWatchlistMenu } from './AddToWatchlistMenu';
+import { CustomWatchlistModal } from './CustomWatchlistModal';
 import { FairValueRangeBar } from './FairValueRangeBar';
 import {
   HoldingTranchesEditor,
@@ -53,15 +63,15 @@ import { PerformanceSection } from './PerformanceSection';
 import { QuickSummaryCard } from './QuickSummaryCard';
 import { StockFormModal } from './StockFormModal';
 import { TechnicalAnalysisSection } from './TechnicalAnalysisSection';
-import { statusTone } from '@/client/lib/valuationTone';
 import {
-  useCatalogSnapshot,
+  useEnsureWatchlistItem,
   useFetchIdxQuote,
+  useMergedCatalog,
   useUpdateWatchlistItem,
   useWatchlistItem,
 } from './useWatchlist';
-import { QualityBreakdownCard } from '@/client/features/radar/QualityBreakdownCard';
-import { SignalBadge, SignalMethodologyModal } from '@/client/features/radar/SignalBadge';
+
+type DetailTab = 'overview' | 'fundamental' | 'technical' | 'position';
 
 function roeTone(flag: RoeQualityFlag): BadgeTone {
   if (flag === 'STRONG') return 'positive';
@@ -85,142 +95,144 @@ function shieldTone(level: ValueTrapRiskLevel): BadgeTone {
 }
 
 export function StockDetailPage() {
-  const { id } = useParams();
+  const { id, ticker: tickerParam } = useParams<{ id?: string; ticker?: string }>();
+  const location = useLocation();
   const { t, lang } = useI18n();
   const { showToast } = useToast();
-  const { data: item, isLoading, isError } = useWatchlistItem(id);
-  const { data: catalogSnapshot } = useCatalogSnapshot(true);
+
+  const normalizedTicker = tickerParam ? tickerParam.trim().toUpperCase() : undefined;
+  const {
+    merged,
+    personalItems,
+    customGroups,
+    isLoading: isCatalogLoading,
+  } = useMergedCatalog(true);
+  const {
+    data: fetchedById,
+    isLoading: isByIdLoading,
+    isError: isByIdError,
+  } = useWatchlistItem(id);
+
+  const ensureMutation = useEnsureWatchlistItem();
   const updateMutation = useUpdateWatchlistItem();
   const fetchQuoteMutation = useFetchIdxQuote();
 
+  const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [syncedQuote, setSyncedQuote] = useState<IdxMarketQuoteDto | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
-  const [positionSavedNotice, setPositionSavedNotice] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
-
   const [holdingDraft, setHoldingDraft] = useState<EditableHoldingRow[] | null>(null);
-
-  const activeHoldingRows: EditableHoldingRow[] = useMemo(() => {
-    if (holdingDraft !== null) return holdingDraft;
-    return (item?.holdingTranches ?? []).map((tr, i) => ({
-      id: `srv_${i}`,
-      lots: String(tr.lots),
-      buyPrice: String(tr.buyPrice),
-    }));
-  }, [holdingDraft, item]);
-
-  const savePosition = async () => {
-    if (!item) return;
-    setPositionSavedNotice(false);
-    const validTranches = activeHoldingRows
-      .map((r) => ({
-        lots: r.lots.trim() ? Math.round(Number(r.lots)) : 0,
-        buyPrice: r.buyPrice.trim() ? round2(Number(r.buyPrice)) : 0,
-      }))
-      .filter((r) => r.lots >= 1 && r.buyPrice >= 1);
-
-    try {
-      await updateMutation.mutateAsync({
-        id: item.id,
-        payload: {
-          holdingTranches: validTranches,
-        },
-      });
-      setHoldingDraft(null);
-      setPositionSavedNotice(true);
-      showToast(t.detail.positionSaved, 'success');
-      setTimeout(() => setPositionSavedNotice(false), 3000);
-    } catch {
-      showToast(t.common.unexpectedError, 'error');
-    }
-  };
-
-  const handleSyncData = async () => {
-    if (!item) return;
-    setSyncNotice(null);
-    try {
-      const quote = await fetchQuoteMutation.mutateAsync(item.ticker);
-      setSyncedQuote(quote);
-      const qf = quote.fundamentals;
-      // Preserve stored extended FQS metrics when an upstream quote omits optional fields
-      const pickOpt = <T,>(val: T | null | undefined, existing: T | null): T | null =>
-        val !== undefined ? val : existing;
-
-      await updateMutation.mutateAsync({
-        id: item.id,
-        payload: {
-          currentPrice: quote.currentPrice,
-          fundamentals: {
-            periodLabel: quote.periodLabel,
-            eps: qf.eps,
-            bvps: qf.bvps,
-            dps: qf.dps,
-            roePct: qf.roePct,
-            der: qf.der,
-            epsGrowthPct: qf.epsGrowthPct,
-            marketCapIdr: pickOpt(qf.marketCapIdr, item.fundamentals.marketCapIdr),
-            adtvIdr: pickOpt(qf.adtvIdr, item.fundamentals.adtvIdr),
-            roaPct: pickOpt(qf.roaPct, item.fundamentals.roaPct),
-            roicPct: pickOpt(qf.roicPct, item.fundamentals.roicPct),
-            operatingMarginPct: pickOpt(
-              qf.operatingMarginPct,
-              item.fundamentals.operatingMarginPct,
-            ),
-            netMarginPct: pickOpt(qf.netMarginPct, item.fundamentals.netMarginPct),
-            revenueGrowthPct: pickOpt(qf.revenueGrowthPct, item.fundamentals.revenueGrowthPct),
-            netIncomeGrowthPct: pickOpt(
-              qf.netIncomeGrowthPct,
-              item.fundamentals.netIncomeGrowthPct,
-            ),
-            currentRatio: pickOpt(qf.currentRatio, item.fundamentals.currentRatio),
-            netDebtToEbitda: pickOpt(qf.netDebtToEbitda, item.fundamentals.netDebtToEbitda),
-            equityToAssetsPct: pickOpt(qf.equityToAssetsPct, item.fundamentals.equityToAssetsPct),
-            wholesaleDer: pickOpt(qf.wholesaleDer, item.fundamentals.wholesaleDer),
-            cfoToNetIncome: pickOpt(qf.cfoToNetIncome, item.fundamentals.cfoToNetIncome),
-            fcfMarginPct: pickOpt(qf.fcfMarginPct, item.fundamentals.fcfMarginPct),
-            fcfYieldPct: pickOpt(qf.fcfYieldPct, item.fundamentals.fcfYieldPct),
-            cfoPositive: pickOpt(qf.cfoPositive, item.fundamentals.cfoPositive),
-            fcfPositive: pickOpt(qf.fcfPositive, item.fundamentals.fcfPositive),
-            piotroskiFScore: pickOpt(qf.piotroskiFScore, item.fundamentals.piotroskiFScore),
-            altmanZScore: pickOpt(qf.altmanZScore, item.fundamentals.altmanZScore),
-          },
-        },
-      });
-      setSyncNotice(t.watchlist.syncSuccess);
-      showToast(t.watchlist.syncSuccess, 'success');
-      setTimeout(() => setSyncNotice(null), 3000);
-    } catch {
-      showToast(t.watchlist.toastSyncFailed, 'error');
-    }
-  };
-
   const [draft, setDraft] = useState<{
     targetPer?: string;
     targetPbv?: string;
     discountRatePct?: string;
   }>({});
 
+  // Resolve stock seamlessly from either /stocks/:ticker (zero-write!) or /watchlist/:id
+  const { stock, personalRecord } = useMemo<{
+    stock: MarketStockDto | null;
+    personalRecord: WatchlistItemDto | null;
+  }>(() => {
+    if (normalizedTicker) {
+      const fromMerged = merged?.byTicker.get(normalizedTicker) ?? null;
+      const personal = personalItems.find((p) => p.ticker === normalizedTicker) ?? null;
+      return { stock: fromMerged, personalRecord: personal };
+    }
+    if (fetchedById) {
+      const fromMerged = merged?.byTicker.get(fetchedById.ticker) ?? null;
+      if (fromMerged) {
+        return { stock: fromMerged, personalRecord: fetchedById };
+      }
+      return {
+        stock: {
+          watchlistItemId: fetchedById.id,
+          ticker: fetchedById.ticker,
+          companyName: fetchedById.companyName,
+          sector: fetchedById.sector,
+          currentPrice: fetchedById.currentPrice,
+          openPrice: fetchedById.openPrice,
+          dailyChange: fetchedById.dailyChange,
+          dailyChangePct: fetchedById.dailyChangePct,
+          ownedLots: fetchedById.ownedLots,
+          avgBuyPrice: fetchedById.avgBuyPrice,
+          holdingTranches: fetchedById.holdingTranches,
+          targetBuyPrice: fetchedById.targetBuyPrice,
+          investmentThesis: fetchedById.investmentThesis,
+          updatedAt: fetchedById.updatedAt,
+          isStale: fetchedById.isStale,
+          fundamentals: fetchedById.fundamentals,
+          valuation: fetchedById.valuation,
+          quality: fetchedById.quality,
+          technical: fetchedById.technical,
+          performance: fetchedById.performance,
+          signal: fetchedById.signal,
+          customWatchlistIds: customGroups
+            .filter((g) => g.tickers.includes(fetchedById.ticker))
+            .map((g) => g.id),
+        },
+        personalRecord: fetchedById,
+      };
+    }
+    return { stock: null, personalRecord: null };
+  }, [normalizedTicker, merged, personalItems, fetchedById, customGroups]);
+
+  const backTo = useMemo(() => {
+    const stateFrom = (location.state as { from?: string } | null)?.from;
+    if (stateFrom && stateFrom.startsWith('/')) return stateFrom;
+    if (stock && stock.ownedLots > 0) return '/portfolio';
+    return '/screener';
+  }, [location.state, stock]);
+
+  const activeHoldingRows: EditableHoldingRow[] = useMemo(() => {
+    if (holdingDraft !== null) return holdingDraft;
+    return (stock?.holdingTranches ?? []).map((tr, i) => ({
+      id: `srv_${i}`,
+      lots: String(tr.lots),
+      buyPrice: String(tr.buyPrice),
+    }));
+  }, [holdingDraft, stock]);
+
   const targetPer =
     draft.targetPer ??
-    (item?.fundamentals.targetPer !== null && item?.fundamentals.targetPer !== undefined
-      ? String(item.fundamentals.targetPer)
+    (stock?.fundamentals.targetPer !== null && stock?.fundamentals.targetPer !== undefined
+      ? String(stock.fundamentals.targetPer)
       : '');
   const targetPbv =
     draft.targetPbv ??
-    (item?.fundamentals.targetPbv !== null && item?.fundamentals.targetPbv !== undefined
-      ? String(item.fundamentals.targetPbv)
+    (stock?.fundamentals.targetPbv !== null && stock?.fundamentals.targetPbv !== undefined
+      ? String(stock.fundamentals.targetPbv)
       : '');
   const discountRatePct =
-    draft.discountRatePct ?? (item ? String(item.fundamentals.discountRatePct) : '12');
+    draft.discountRatePct ?? (stock ? String(stock.fundamentals.discountRatePct) : '12');
+
+  const effectivePrice =
+    syncedQuote && stock && syncedQuote.ticker === stock.ticker
+      ? syncedQuote.currentPrice
+      : (stock?.currentPrice ?? 0);
+
+  const effectiveTechnical = useMemo(() => {
+    if (!stock) return null;
+    if (syncedQuote && syncedQuote.ticker === stock.ticker && syncedQuote.technical) {
+      return syncedQuote.technical;
+    }
+    return stock.technical;
+  }, [stock, syncedQuote]);
+
+  const effectivePerformance = useMemo(() => {
+    if (!stock) return null;
+    if (syncedQuote && syncedQuote.ticker === stock.ticker && syncedQuote.performance) {
+      return syncedQuote.performance;
+    }
+    return stock.performance;
+  }, [stock, syncedQuote]);
 
   const liveValuation = useMemo(() => {
-    if (!item) return null;
-    const f = item.fundamentals;
+    if (!stock) return null;
+    const f = stock.fundamentals;
     return calculateValuation({
-      sector: item.sector,
-      currentPrice: item.currentPrice,
+      sector: stock.sector,
+      currentPrice: effectivePrice,
       eps: f.eps,
       bvps: f.bvps,
       dps: f.dps,
@@ -233,72 +245,80 @@ export function StockDetailPage() {
       projectionYears: f.projectionYears,
       terminalGrowthPct: f.terminalGrowthPct,
     });
-  }, [item, targetPer, targetPbv, discountRatePct]);
-
-  const effectiveTechnical = useMemo(() => {
-    if (!item) return null;
-    if (syncedQuote && syncedQuote.ticker === item.ticker && syncedQuote.technical) {
-      return syncedQuote.technical;
-    }
-    return item.technical;
-  }, [item, syncedQuote]);
-
-  const effectivePerformance = useMemo(() => {
-    if (!item) return null;
-    if (syncedQuote && syncedQuote.ticker === item.ticker && syncedQuote.performance) {
-      return syncedQuote.performance;
-    }
-    return item.performance;
-  }, [item, syncedQuote]);
+  }, [stock, effectivePrice, targetPer, targetPbv, discountRatePct]);
 
   const liveSignal = useMemo(() => {
-    if (!item || !liveValuation || !effectiveTechnical) return null;
+    if (!stock || !liveValuation || !effectiveTechnical) return null;
     return calculateRadarSignal({
-      currentPrice: item.currentPrice,
-      fqsScore: item.quality.score,
+      currentPrice: effectivePrice,
+      fqsScore: stock.quality.score,
       mosPct: liveValuation.mosPct,
       valueTrapRiskLevel: liveValuation.valueTrapShield.riskLevel,
-      adtvIdr: item.fundamentals.adtvIdr,
+      adtvIdr: stock.fundamentals.adtvIdr,
       technical: {
-        currentPrice: item.currentPrice,
+        currentPrice: effectivePrice,
         ...effectiveTechnical,
       },
     });
-  }, [item, liveValuation, effectiveTechnical]);
+  }, [stock, effectivePrice, liveValuation, effectiveTechnical]);
 
   const quickSummary = useMemo(() => {
-    if (!item || !liveValuation || !liveSignal || !effectiveTechnical || !effectivePerformance) {
+    if (!stock || !liveValuation || !liveSignal || !effectiveTechnical || !effectivePerformance) {
       return null;
     }
     return buildStockQuickSummary({
-      ticker: item.ticker,
-      currentPrice: item.currentPrice,
+      ticker: stock.ticker,
+      currentPrice: effectivePrice,
       valuation: liveValuation,
-      quality: item.quality,
+      quality: stock.quality,
       signal: liveSignal,
-      roePct: item.fundamentals.roePct,
-      revenueGrowthPct: item.fundamentals.revenueGrowthPct,
-      adtvIdr: item.fundamentals.adtvIdr,
-      marketCapIdr: item.fundamentals.marketCapIdr,
+      roePct: stock.fundamentals.roePct,
+      revenueGrowthPct: stock.fundamentals.revenueGrowthPct,
+      adtvIdr: stock.fundamentals.adtvIdr,
+      marketCapIdr: stock.fundamentals.marketCapIdr,
       rsi14: effectiveTechnical.rsi14,
       relativeVolume: effectiveTechnical.relativeVolume,
       perf1yPct: effectivePerformance.perf1yPct,
       perfYtdPct: effectivePerformance.perfYtdPct,
       lang,
     });
-  }, [item, liveValuation, liveSignal, effectiveTechnical, effectivePerformance, lang]);
+  }, [stock, effectivePrice, liveValuation, liveSignal, effectiveTechnical, effectivePerformance, lang]);
 
-  const resetWhatIf = () => {
-    setDraft({});
-    setSavedNotice(false);
+  const ensurePersonalId = async (): Promise<string> => {
+    if (stock?.watchlistItemId) return stock.watchlistItemId;
+    if (personalRecord?.id) return personalRecord.id;
+    const ensured = await ensureMutation.mutateAsync(stock!.ticker);
+    return ensured.id;
+  };
+
+  const savePosition = async () => {
+    if (!stock) return;
+    const validTranches = activeHoldingRows
+      .map((r) => ({
+        lots: r.lots.trim() ? Math.round(Number(r.lots)) : 0,
+        buyPrice: r.buyPrice.trim() ? round2(Number(r.buyPrice)) : 0,
+      }))
+      .filter((r) => r.lots >= 1 && r.buyPrice >= 1);
+
+    try {
+      const targetId = await ensurePersonalId();
+      await updateMutation.mutateAsync({
+        id: targetId,
+        payload: { holdingTranches: validTranches },
+      });
+      setHoldingDraft(null);
+      showToast(t.detail.positionSaved, 'success');
+    } catch {
+      showToast(t.common.unexpectedError, 'error');
+    }
   };
 
   const saveWhatIf = async () => {
-    if (!item) return;
-    setSavedNotice(false);
+    if (!stock) return;
     try {
+      const targetId = await ensurePersonalId();
       await updateMutation.mutateAsync({
-        id: item.id,
+        id: targetId,
         payload: {
           fundamentals: {
             targetPer: targetPer.trim() ? Number(targetPer) : null,
@@ -308,19 +328,73 @@ export function StockDetailPage() {
         },
       });
       setDraft({});
-      setSavedNotice(true);
       showToast(t.detail.savedNotice, 'success');
-      setTimeout(() => setSavedNotice(false), 3000);
     } catch {
       showToast(t.common.unexpectedError, 'error');
     }
   };
 
+  const handleSyncData = async () => {
+    if (!stock) return;
+    try {
+      const quote = await fetchQuoteMutation.mutateAsync(stock.ticker);
+      setSyncedQuote(quote);
+
+      // Persist live quote into personal record if the user already tracks/owns this stock
+      const existingId = stock.watchlistItemId ?? personalRecord?.id;
+      if (existingId) {
+        const qf = quote.fundamentals;
+        const pickOpt = <T,>(val: T | null | undefined, existing: T | null): T | null =>
+          val !== undefined ? val : existing;
+
+        await updateMutation.mutateAsync({
+          id: existingId,
+          payload: {
+            currentPrice: quote.currentPrice,
+            fundamentals: {
+              periodLabel: quote.periodLabel,
+              eps: qf.eps,
+              bvps: qf.bvps,
+              dps: qf.dps,
+              roePct: qf.roePct,
+              der: qf.der,
+              epsGrowthPct: qf.epsGrowthPct,
+              marketCapIdr: pickOpt(qf.marketCapIdr, stock.fundamentals.marketCapIdr),
+              adtvIdr: pickOpt(qf.adtvIdr, stock.fundamentals.adtvIdr),
+              roaPct: pickOpt(qf.roaPct, stock.fundamentals.roaPct),
+              roicPct: pickOpt(qf.roicPct, stock.fundamentals.roicPct),
+              operatingMarginPct: pickOpt(qf.operatingMarginPct, stock.fundamentals.operatingMarginPct),
+              netMarginPct: pickOpt(qf.netMarginPct, stock.fundamentals.netMarginPct),
+              revenueGrowthPct: pickOpt(qf.revenueGrowthPct, stock.fundamentals.revenueGrowthPct),
+              netIncomeGrowthPct: pickOpt(qf.netIncomeGrowthPct, stock.fundamentals.netIncomeGrowthPct),
+              currentRatio: pickOpt(qf.currentRatio, stock.fundamentals.currentRatio),
+              netDebtToEbitda: pickOpt(qf.netDebtToEbitda, stock.fundamentals.netDebtToEbitda),
+              equityToAssetsPct: pickOpt(qf.equityToAssetsPct, stock.fundamentals.equityToAssetsPct),
+              wholesaleDer: pickOpt(qf.wholesaleDer, stock.fundamentals.wholesaleDer),
+              cfoToNetIncome: pickOpt(qf.cfoToNetIncome, stock.fundamentals.cfoToNetIncome),
+              fcfMarginPct: pickOpt(qf.fcfMarginPct, stock.fundamentals.fcfMarginPct),
+              fcfYieldPct: pickOpt(qf.fcfYieldPct, stock.fundamentals.fcfYieldPct),
+              cfoPositive: pickOpt(qf.cfoPositive, stock.fundamentals.cfoPositive),
+              fcfPositive: pickOpt(qf.fcfPositive, stock.fundamentals.fcfPositive),
+              piotroskiFScore: pickOpt(qf.piotroskiFScore, stock.fundamentals.piotroskiFScore),
+              altmanZScore: pickOpt(qf.altmanZScore, stock.fundamentals.altmanZScore),
+            },
+          },
+        });
+      }
+      showToast(t.watchlist.syncSuccess, 'success');
+    } catch {
+      showToast(t.watchlist.toastSyncFailed, 'error');
+    }
+  };
+
+  const isLoading = (normalizedTicker ? isCatalogLoading && !stock : isByIdLoading && !stock);
+
   if (isLoading) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-44 w-full" />
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
@@ -330,43 +404,54 @@ export function StockDetailPage() {
     );
   }
 
-  if (isError || !item || !liveValuation || !liveSignal || !effectiveTechnical || !effectivePerformance || !quickSummary) {
+  if (
+    (id && isByIdError && !stock) ||
+    !stock ||
+    !liveValuation ||
+    !liveSignal ||
+    !effectiveTechnical ||
+    !effectivePerformance ||
+    !quickSummary
+  ) {
     return (
       <Card variant="display" className="p-8 text-center">
         <p className="text-sm text-muted">{t.common.unexpectedError}</p>
-        <Link to="/watchlist" className="mt-4 inline-block text-sm font-medium text-brand-700">
+        <Link to={backTo} className="mt-4 inline-block text-sm font-medium text-brand-700">
           {t.detail.backToWatchlist}
         </Link>
       </Card>
     );
   }
 
+  const isMutating = ensureMutation.isPending || updateMutation.isPending;
+
   return (
-    <div className="space-y-8">
-      {/* Top breadcrumb & actions */}
+    <div className="space-y-6 animate-fade-up">
+      {/* Top Breadcrumb & Primary Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
-          to="/watchlist"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-ink"
+          to={backTo}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted transition-colors hover:text-ink"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           {t.detail.backToWatchlist}
         </Link>
+
         <div className="flex flex-wrap items-center gap-2">
-          {syncNotice && (
-            <Badge tone="positive">
-              <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-              {syncNotice}
-            </Badge>
-          )}
+          <AddToWatchlistMenu
+            ticker={stock.ticker}
+            memberGroupIds={stock.customWatchlistIds}
+            groups={customGroups}
+            onCreateWithTicker={() => setCreateGroupOpen(true)}
+          />
           <Button
             variant="secondary"
             size="sm"
             onClick={handleSyncData}
-            disabled={fetchQuoteMutation.isPending || updateMutation.isPending}
+            disabled={fetchQuoteMutation.isPending || isMutating}
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${fetchQuoteMutation.isPending ? 'animate-spin' : ''}`}
+              className={cn('h-3.5 w-3.5', fetchQuoteMutation.isPending && 'animate-spin')}
               aria-hidden="true"
             />
             {fetchQuoteMutation.isPending ? t.watchlist.syncingData : t.watchlist.syncDataBtn}
@@ -376,7 +461,7 @@ export function StockDetailPage() {
             {t.detail.editStock}
           </Button>
           <Link
-            to={`/simulator?stockId=${item.id}`}
+            to={`/simulator?ticker=${stock.ticker}`}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-solid px-3.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-brand-solid-hover"
           >
             <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
@@ -385,205 +470,215 @@ export function StockDetailPage() {
         </div>
       </div>
 
-      {/* Section Jump Navigation Bar */}
-      <nav
-        aria-label="Stock analysis sections"
-        className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-panel/90 p-2 text-xs shadow-2xs"
+      {/* Compact Stock Hero Header Card (Always visible above tabs) */}
+      <Card variant="display" className="space-y-4">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-mono text-2xl font-bold tracking-tight text-ink">
+                {stock.ticker}
+              </h1>
+              <SignalBadge signal={liveSignal} onClick={() => setMethodologyOpen(true)} />
+              <QualityScoreBadge quality={stock.quality} compact onClick={() => setActiveTab('fundamental')} />
+              <Badge tone={statusTone(liveValuation.valuationStatus)}>
+                {t.valuationStatus[liveValuation.valuationStatus]}
+              </Badge>
+              <Badge tone="neutral">{t.sectors[stock.sector]}</Badge>
+              {stock.isStale && (
+                <Badge tone="warning">
+                  <Clock className="h-3 w-3" aria-hidden="true" />
+                  {t.watchlist.staleBadge}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-1 font-display text-base font-semibold text-ink/90 sm:text-lg">
+              {stock.companyName}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Badge tone={roeTone(liveValuation.qualityFlags.roeFlag)}>
+                {t.qualityFlags.roe[liveValuation.qualityFlags.roeFlag]}
+              </Badge>
+              <Badge tone={derTone(liveValuation.qualityFlags.derFlag)}>
+                {liveValuation.qualityFlags.derFlag === 'NOT_APPLICABLE_BANKING' && (
+                  <Info className="h-3 w-3" aria-hidden="true" />
+                )}
+                {t.qualityFlags.der[liveValuation.qualityFlags.derFlag]}
+              </Badge>
+              <Badge tone={shieldTone(liveValuation.valueTrapShield.riskLevel)}>
+                {liveValuation.valueTrapShield.riskLevel === 'CLEAR' ? (
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                )}
+                {t.valueTrapShield.levels[liveValuation.valueTrapShield.riskLevel]}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 sm:flex sm:flex-wrap sm:gap-6 lg:text-right">
+            <div>
+              <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
+                {t.detail.currentPrice}
+              </div>
+              <div className="font-mono text-xl font-bold text-ink tabular-nums">
+                {formatIdr(effectivePrice)}
+              </div>
+              {(stock.dailyChange !== null || stock.dailyChangePct !== null) && (
+                <div
+                  className={cn(
+                    'mt-0.5 font-mono text-xs font-semibold tabular-nums',
+                    (stock.dailyChange ?? stock.dailyChangePct ?? 0) > 0
+                      ? 'text-positive-700'
+                      : (stock.dailyChange ?? stock.dailyChangePct ?? 0) < 0
+                        ? 'text-negative-600'
+                        : 'text-muted',
+                  )}
+                >
+                  {stock.dailyChange !== null
+                    ? `${stock.dailyChange > 0 ? '+' : stock.dailyChange < 0 ? '-' : ''}${formatIdr(Math.abs(stock.dailyChange))}`
+                    : ''}
+                  {stock.dailyChange !== null && stock.dailyChangePct !== null ? ' ' : ''}
+                  {stock.dailyChangePct !== null
+                    ? `(${formatPercent(stock.dailyChangePct, true)})`
+                    : ''}
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
+                {t.common.openLabel}
+              </div>
+              <div className="font-mono text-xl font-semibold text-ink tabular-nums">
+                {stock.openPrice !== null ? formatIdr(stock.openPrice) : '–'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
+                {t.watchlist.colFairValue}
+              </div>
+              <div className="font-mono text-xl font-semibold text-ink tabular-nums">
+                {formatIdr(liveValuation.fairValue.moderate)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
+                <TermTooltip
+                  label={t.detail.marginOfSafety}
+                  definition={t.glossary.marginOfSafety}
+                />
+              </div>
+              <div
+                className={cn(
+                  'font-mono text-xl font-bold tabular-nums',
+                  liveValuation.mosPct === null
+                    ? 'text-muted'
+                    : liveValuation.mosPct >= 30
+                      ? 'text-positive-700'
+                      : liveValuation.mosPct >= 0
+                        ? 'text-warning-700'
+                        : 'text-negative-600',
+                )}
+              >
+                {formatPercent(liveValuation.mosPct, true)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Single Authoritative Liquidity & Market Size Strip */}
+        <div className="grid grid-cols-2 gap-3 border-t border-border pt-3.5 sm:grid-cols-4">
+          <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+              {t.detail.marketCapLabel}
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+              {formatCompactIdr(stock.fundamentals.marketCapIdr, lang)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+              {t.detail.volumeLabel}
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+              {formatCompactLots(effectiveTechnical.volume, lang)}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+              {t.detail.volRatioLabel}
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+              {effectiveTechnical.relativeVolume !== null
+                ? `${effectiveTechnical.relativeVolume.toFixed(2)}x`
+                : '-'}
+            </div>
+          </div>
+          <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
+              <TermTooltip label={t.detail.adtvLabel} definition={t.glossary.adtv} />
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
+              {formatCompactIdr(stock.fundamentals.adtvIdr, lang)}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* Clean 4-Tab Progressive Disclosure Navigation */}
+      <div
+        className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-subtle p-1 sm:grid-cols-4"
+        role="tablist"
+        aria-label="Stock analysis tabs"
       >
         {(
           [
-            ['#summary', t.detail.navSummary],
-            ['#fundamental', t.detail.navFundamental],
-            ['#technical', t.detail.navTechnical],
-            ['#performance', t.detail.navPerformance],
-            ['#position', t.detail.navPosition],
+            ['overview', t.detail.navSummary, Sparkles, null],
+            ['fundamental', t.detail.navFundamental, BarChart3, null],
+            ['technical', t.detail.navTechnical, Activity, null],
+            [
+              'position',
+              t.detail.navPosition,
+              Briefcase,
+              stock.ownedLots > 0 ? `${stock.ownedLots} ${t.common.lots}` : null,
+            ],
           ] as const
-        ).map(([href, label]) => (
-          <a
-            key={href}
-            href={href}
-            className="inline-flex h-8 items-center rounded-lg px-3 font-semibold text-muted transition-colors hover:bg-brand-50 hover:text-brand-700"
+        ).map(([tabId, label, Icon, badgeText]) => (
+          <button
+            key={tabId}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tabId}
+            onClick={() => setActiveTab(tabId)}
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all sm:text-sm cursor-pointer',
+              activeTab === tabId
+                ? 'bg-panel text-brand-700 shadow-xs ring-1 ring-border'
+                : 'text-muted hover:text-ink',
+            )}
           >
-            {label}
-          </a>
+            <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{label}</span>
+            {badgeText && (
+              <span className="hidden rounded bg-brand-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 lg:inline">
+                {badgeText}
+              </span>
+            )}
+          </button>
         ))}
-      </nav>
+      </div>
 
-      {/* GROUP 1: Valuation Summary & Market Ratios (Display / Read-Only) */}
-      <section id="summary" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionValuation}>
-        <SectionHeader
-          title={t.detail.sectionValuation}
-          subtitle={t.detail.sectionValuationSub}
-          role="calculated"
-          roleLabel={t.common.calculatedTag}
-        />
+      {/* TAB 1: OVERVIEW (Beginner-Friendly Plain-Language Synthesis + Fair Value + Ratios + Trap Check) */}
+      {activeTab === 'overview' && (
+        <div className="space-y-5 animate-fade-up">
+          <QuickSummaryCard
+            summary={quickSummary}
+            signal={liveSignal}
+            quality={stock.quality}
+            onOpenMethodology={() => setMethodologyOpen(true)}
+          />
 
-        <Card variant="display" className="space-y-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="font-mono text-2xl font-bold tracking-tight text-ink">
-                  {item.ticker}
-                </h1>
-                <SignalBadge signal={liveSignal} onClick={() => setMethodologyOpen(true)} />
-                <Badge tone="neutral">{t.sectors[item.sector]}</Badge>
-                <Badge tone={statusTone(liveValuation.valuationStatus)}>
-                  {t.valuationStatus[liveValuation.valuationStatus]}
-                </Badge>
-                {item.isStale && (
-                  <Badge tone="warning">
-                    <Clock className="h-3 w-3" aria-hidden="true" />
-                    {t.watchlist.staleBadge}
-                  </Badge>
-                )}
-              </div>
-              <p className="mt-1 font-display text-lg text-ink/90">{item.companyName}</p>
-              {item.fundamentals.periodLabel && (
-                <p className="text-xs text-muted">{item.fundamentals.periodLabel}</p>
-              )}
-              <p className="mt-1 max-w-xl text-[11px] leading-relaxed text-muted/90">
-                {t.detail.corporateActionNote}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Badge tone={roeTone(liveValuation.qualityFlags.roeFlag)}>
-                  {t.qualityFlags.roe[liveValuation.qualityFlags.roeFlag]}
-                </Badge>
-                <Badge tone={derTone(liveValuation.qualityFlags.derFlag)}>
-                  {liveValuation.qualityFlags.derFlag === 'NOT_APPLICABLE_BANKING' && (
-                    <Info className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {t.qualityFlags.der[liveValuation.qualityFlags.derFlag]}
-                </Badge>
-                <Badge tone={shieldTone(liveValuation.valueTrapShield.riskLevel)}>
-                  {liveValuation.valueTrapShield.riskLevel === 'CLEAR' ? (
-                    <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                  )}
-                  {t.valueTrapShield.levels[liveValuation.valueTrapShield.riskLevel]}
-                </Badge>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-5 sm:text-right">
-              <div>
-                <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
-                  {t.detail.currentPrice}
-                </div>
-                <div className="font-mono text-xl font-bold text-ink tabular-nums">
-                  {formatIdr(item.currentPrice)}
-                </div>
-                {(item.dailyChange !== null || item.dailyChangePct !== null) && (
-                  <div
-                    className={`mt-0.5 font-mono text-xs font-semibold tabular-nums ${
-                      (item.dailyChange ?? item.dailyChangePct ?? 0) > 0
-                        ? 'text-positive-700'
-                        : (item.dailyChange ?? item.dailyChangePct ?? 0) < 0
-                          ? 'text-negative-600'
-                          : 'text-muted'
-                    }`}
-                  >
-                    {item.dailyChange !== null
-                      ? `${item.dailyChange > 0 ? '+' : item.dailyChange < 0 ? '-' : ''}${formatIdr(Math.abs(item.dailyChange))}`
-                      : ''}
-                    {item.dailyChange !== null && item.dailyChangePct !== null ? ' ' : ''}
-                    {item.dailyChangePct !== null
-                      ? `(${formatPercent(item.dailyChangePct, true)})`
-                      : ''}
-                  </div>
-                )}
-              </div>
-              <div>
-                <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
-                  {t.common.openLabel}
-                </div>
-                <div className="font-mono text-xl font-semibold text-ink tabular-nums">
-                  {item.openPrice !== null ? formatIdr(item.openPrice) : '–'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
-                  {t.watchlist.colFairValue}
-                </div>
-                <div className="font-mono text-xl font-semibold text-ink tabular-nums">
-                  {formatIdr(liveValuation.fairValue.moderate)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
-                  <TermTooltip
-                    label={t.detail.marginOfSafety}
-                    definition={t.glossary.marginOfSafety}
-                  />
-                </div>
-                <div
-                  className={`font-mono text-xl font-bold tabular-nums ${
-                    liveValuation.mosPct === null
-                      ? 'text-muted'
-                      : liveValuation.mosPct >= 30
-                        ? 'text-positive-700'
-                        : liveValuation.mosPct >= 0
-                          ? 'text-warning-700'
-                          : 'text-negative-600'
-                  }`}
-                >
-                  {formatPercent(liveValuation.mosPct, true)}
-                </div>
-              </div>
-              {item.targetBuyPrice !== null && (
-                <div>
-                  <div className="text-[11px] font-medium tracking-wide text-muted uppercase">
-                    {t.detail.targetBuy}
-                  </div>
-                  <div className="font-mono text-xl font-semibold text-brand-700 tabular-nums">
-                    {formatIdr(item.targetBuyPrice)}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Liquidity & Market Size Strip (Market Cap, Volume, Vol Ratio, ADTV) */}
-          <div className="grid grid-cols-2 gap-3 border-t border-border pt-4 sm:grid-cols-4">
-            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
-              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
-                {t.detail.marketCapLabel}
-              </div>
-              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
-                {formatCompactIdr(item.fundamentals.marketCapIdr, lang)}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
-              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
-                {t.detail.volumeLabel}
-              </div>
-              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
-                {formatCompactLots(effectiveTechnical.volume, lang)}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
-              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
-                {t.detail.volRatioLabel}
-              </div>
-              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
-                {effectiveTechnical.relativeVolume !== null
-                  ? `${effectiveTechnical.relativeVolume.toFixed(2)}x`
-                  : '-'}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/75 bg-subtle/40 px-3 py-2">
-              <div className="text-[10px] font-semibold tracking-wide text-muted uppercase">
-                {t.detail.adtvLabel}
-              </div>
-              <div className="mt-0.5 font-mono text-sm font-bold text-ink tabular-nums">
-                {formatCompactIdr(item.fundamentals.adtvIdr, lang)}
-              </div>
-            </div>
-          </div>
-
-          {/* Fair Value Range Bar */}
-          <div className="border-t border-border pt-4">
-            <h3 className="mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
+          <Card variant="display" className="space-y-4">
+            <h3 className="text-xs font-bold tracking-wider text-muted uppercase">
               <TermTooltip
                 label={t.detail.fairValueRange}
                 definition={t.glossary.fairValueRange}
@@ -593,19 +688,54 @@ export function StockDetailPage() {
               conservative={liveValuation.fairValue.conservative}
               moderate={liveValuation.fairValue.moderate}
               optimistic={liveValuation.fairValue.optimistic}
-              currentPrice={item.currentPrice}
+              currentPrice={effectivePrice}
             />
+          </Card>
+
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+            <Card variant="display" className="p-4">
+              <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
+                <TermTooltip label={t.detail.per} definition={t.glossary.currentPer} />
+              </div>
+              <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
+                {formatMultiple(liveValuation.ratios.currentPer)}
+              </div>
+            </Card>
+            <Card variant="display" className="p-4">
+              <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
+                <TermTooltip label={t.detail.pbv} definition={t.glossary.currentPbv} />
+              </div>
+              <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
+                {formatMultiple(liveValuation.ratios.currentPbv)}
+              </div>
+            </Card>
+            <Card variant="display" className="p-4">
+              <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
+                <TermTooltip label={t.detail.divYield} definition={t.glossary.dividendYield} />
+              </div>
+              <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
+                {formatPercent(liveValuation.ratios.dividendYieldPct)}
+              </div>
+            </Card>
+            <Card variant="display" className="p-4">
+              <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
+                <TermTooltip label={t.detail.peg} definition={t.glossary.pegRatio} />
+              </div>
+              <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
+                {formatMultiple(liveValuation.ratios.pegRatio)}
+              </div>
+            </Card>
           </div>
 
-          {/* IHSG Value Trap Shield */}
           <div
-            className={`rounded-xl border p-4 ${
+            className={cn(
+              'rounded-xl border p-4',
               liveValuation.valueTrapShield.riskLevel === 'CLEAR'
                 ? 'border-positive-600/25 bg-positive-50/50'
                 : liveValuation.valueTrapShield.riskLevel === 'WATCH'
                   ? 'border-warning-600/25 bg-warning-50/60'
-                  : 'border-negative-600/25 bg-negative-50/60'
-            }`}
+                  : 'border-negative-600/25 bg-negative-50/60',
+            )}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -613,11 +743,12 @@ export function StockDetailPage() {
                   <ShieldCheck className="h-4 w-4 text-positive-600" aria-hidden="true" />
                 ) : (
                   <ShieldAlert
-                    className={`h-4 w-4 ${
+                    className={cn(
+                      'h-4 w-4',
                       liveValuation.valueTrapShield.riskLevel === 'HIGH_RISK'
                         ? 'text-negative-600'
-                        : 'text-warning-600'
-                    }`}
+                        : 'text-warning-600',
+                    )}
                     aria-hidden="true"
                   />
                 )}
@@ -645,240 +776,100 @@ export function StockDetailPage() {
               </ul>
             )}
           </div>
-        </Card>
-
-        {/* Quick Stock Summary + Composite Signal Gauge */}
-        <QuickSummaryCard
-          summary={quickSummary}
-          signal={liveSignal}
-          quality={item.quality}
-          onOpenMethodology={() => setMethodologyOpen(true)}
-        />
-
-        {/* Market Ratios Strip (Display-only flat cards) */}
-        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-          <Card variant="display" className="p-4">
-            <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              <TermTooltip label={t.detail.per} definition={t.glossary.currentPer} />
-            </div>
-            <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
-              {formatMultiple(liveValuation.ratios.currentPer)}
-            </div>
-          </Card>
-          <Card variant="display" className="p-4">
-            <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              <TermTooltip label={t.detail.pbv} definition={t.glossary.currentPbv} />
-            </div>
-            <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
-              {formatMultiple(liveValuation.ratios.currentPbv)}
-            </div>
-          </Card>
-          <Card variant="display" className="p-4">
-            <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              <TermTooltip label={t.detail.divYield} definition={t.glossary.dividendYield} />
-            </div>
-            <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
-              {formatPercent(liveValuation.ratios.dividendYieldPct)}
-            </div>
-          </Card>
-          <Card variant="display" className="p-4">
-            <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">
-              <TermTooltip label={t.detail.peg} definition={t.glossary.pegRatio} />
-            </div>
-            <div className="mt-1.5 font-mono text-xl font-bold text-ink tabular-nums">
-              {formatMultiple(liveValuation.ratios.pegRatio)}
-            </div>
-          </Card>
         </div>
-      </section>
+      )}
 
-      {/* GROUP 1B: Fundamental Quality Score (FQS) Breakdown */}
-      <section id="fundamental" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.radar.sectionQualityTitle}>
-        <SectionHeader
-          title={t.radar.sectionQualityTitle}
-          subtitle={t.radar.sectionQualitySub}
-          role="calculated"
-          roleLabel={t.common.calculatedTag}
-        />
-        <QualityBreakdownCard
-          quality={item.quality}
-          fundamentals={item.fundamentals}
-          dividendYieldPct={liveValuation.ratios.dividendYieldPct}
-        />
-      </section>
-
-      {/* GROUP 1C: Technical Analysis */}
-      <section id="technical" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionTechnical}>
-        <SectionHeader
-          title={t.detail.sectionTechnical}
-          subtitle={t.detail.sectionTechnicalSub}
-          role="calculated"
-          roleLabel={t.common.calculatedTag}
-        />
-        <TechnicalAnalysisSection
-          currentPrice={item.currentPrice}
-          technical={effectiveTechnical}
-          signal={liveSignal}
-        />
-      </section>
-
-      {/* GROUP 1D: Multi-Horizon Price Performance vs IHSG */}
-      <section id="performance" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionPerformance}>
-        <SectionHeader
-          title={t.detail.sectionPerformance}
-          subtitle={t.detail.sectionPerformanceSub}
-          role="calculated"
-          roleLabel={t.common.calculatedTag}
-        />
-        <PerformanceSection
-          ticker={item.ticker}
-          dailyChangePct={item.dailyChangePct}
-          performance={effectivePerformance}
-          benchmark={catalogSnapshot?.benchmark ?? null}
-        />
-      </section>
-
-      {/* GROUP 2: My Holding Position (Clearly Marked Editable Card) */}
-      <section id="position" className="space-y-4 scroll-mt-20 animate-fade-up" aria-label={t.detail.sectionPosition}>
-        <SectionHeader
-          title={t.detail.sectionPosition}
-          subtitle={t.detail.sectionPositionSub}
-          role="editable"
-          roleLabel={t.common.editableTag}
-        />
-
-        <Card variant="editable" className="overflow-hidden p-0">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-editable-header px-5 py-3.5">
-            <div className="flex items-center gap-2">
-              <h3 className="font-display text-sm font-bold text-ink">
-                {t.detail.myPositionTitle}
-              </h3>
-            </div>
-            <div className="flex items-center gap-2">
-              {positionSavedNotice && (
-                <Badge tone="positive">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  {t.detail.positionSaved}
-                </Badge>
-              )}
-              <Button
-                size="sm"
-                onClick={savePosition}
-                disabled={updateMutation.isPending}
-              >
-                <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                {t.detail.savePosition}
-              </Button>
-            </div>
-          </div>
-
-          <div className="p-5">
-            <HoldingTranchesEditor
-              rows={activeHoldingRows}
-              onChange={setHoldingDraft}
-              currentPrice={item.currentPrice}
+      {/* TAB 2: FUNDAMENTAL & VALUATION (Core-3 Models + What-If + 4-Pillar FQS) */}
+      {activeTab === 'fundamental' && (
+        <div className="space-y-6 animate-fade-up">
+          <section className="space-y-4">
+            <SectionHeader
+              title={t.detail.sectionCoreMethods}
+              subtitle={t.detail.sectionCoreMethodsSub}
             />
-          </div>
-        </Card>
-      </section>
-
-      {/* GROUP 3: Core-3 Valuation Models (Display) + What-If Tuning (Editable) + Thesis (Display) */}
-      <section className="space-y-4 animate-fade-up" aria-label={t.detail.sectionCoreMethods}>
-        <SectionHeader
-          title={t.detail.sectionCoreMethods}
-          subtitle={t.detail.sectionCoreMethodsSub}
-        />
-
-        {/* Core-3 2026 Fair Value Methods (Display Cards) */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {liveValuation.methods.map((m) => {
-            const isPrimaryBankPbv =
-              item.sector === 'FINANCIALS' && m.method === 'relativePbv';
-            const diffPct =
-              m.status === 'VALID' && m.fairValue !== null
-                ? ((m.fairValue - item.currentPrice) / m.fairValue) * 100
-                : null;
-            return (
-              <Card
-                key={m.method}
-                variant="display"
-                className="flex flex-col justify-between border-t-2 border-t-brand-600/70 p-4"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-ink">
-                      <TermTooltip
-                        label={t.methods[m.method]}
-                        definition={t.glossary[m.method]}
-                      />
-                    </span>
-                    {isPrimaryBankPbv && (
-                      <Badge tone="info">{t.detail.primaryBankRef}</Badge>
-                    )}
-                  </div>
-                  <p className="mt-1 text-[11px] text-muted">
-                    {t.methodDescriptions[m.method]}
-                  </p>
-                  {m.status === 'VALID' ? (
-                    <div className="mt-3 flex items-baseline justify-between border-t border-border pt-3">
-                      <span className="font-mono text-xl font-bold text-ink tabular-nums">
-                        {formatIdr(m.fairValue)}
-                      </span>
-                      <span
-                        className={`font-mono text-xs font-semibold tabular-nums ${
-                          (diffPct ?? 0) >= 0 ? 'text-positive-700' : 'text-negative-600'
-                        }`}
-                      >
-                        {formatPercent(diffPct, true)}
-                      </span>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {liveValuation.methods.map((m) => {
+                const isPrimaryBankPbv =
+                  stock.sector === 'FINANCIALS' && m.method === 'relativePbv';
+                const diffPct =
+                  m.status === 'VALID' && m.fairValue !== null
+                    ? ((m.fairValue - effectivePrice) / m.fairValue) * 100
+                    : null;
+                return (
+                  <Card
+                    key={m.method}
+                    variant={isPrimaryBankPbv ? 'highlight' : 'display'}
+                    className="flex flex-col justify-between p-4"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-ink">
+                          <TermTooltip
+                            label={t.methods[m.method]}
+                            definition={t.glossary[m.method]}
+                          />
+                        </span>
+                        {isPrimaryBankPbv && <Badge tone="info">{t.detail.primaryBankRef}</Badge>}
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted">{t.methodDescriptions[m.method]}</p>
                     </div>
-                  ) : (
-                    <div className="mt-3 border-t border-border pt-3">
-                      <span className="font-mono text-base font-semibold text-muted">
-                        {t.common.na}
-                      </span>
-                      {m.reasonCode && (
-                        <p className="mt-1 text-xs text-muted">
-                          {t.methodReasons[m.reasonCode]}
-                        </p>
+                    <div className="mt-4 border-t border-border/70 pt-3">
+                      {m.status === 'VALID' && m.fairValue !== null ? (
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-mono text-lg font-bold text-ink tabular-nums">
+                            {formatIdr(m.fairValue)}
+                          </span>
+                          <span
+                            className={cn(
+                              'font-mono text-xs font-bold tabular-nums',
+                              (diffPct ?? 0) >= 30
+                                ? 'text-positive-700'
+                                : (diffPct ?? 0) >= 0
+                                  ? 'text-warning-700'
+                                  : 'text-negative-600',
+                            )}
+                          >
+                            MoS {formatPercent(diffPct, true)}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-muted">
+                          {m.reasonCode ? t.methodReasons[m.reasonCode] : t.common.na}
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-
-        {/* What-If Tuning (Editable Card) & Investment Thesis (Display Card) */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <Card variant="editable" className="overflow-hidden p-0 lg:col-span-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-editable-header px-5 py-3.5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-display text-sm font-bold text-ink">
-                    {t.detail.whatIfTitle}
-                  </h3>
-                </div>
-                <p className="mt-0.5 text-xs text-muted">{t.detail.whatIfSubtitle}</p>
-              </div>
-              {savedNotice && (
-                <Badge tone="positive">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  {t.detail.savedNotice}
-                </Badge>
-              )}
+                  </Card>
+                );
+              })}
             </div>
 
-            <div className="p-5">
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                <Field
-                  label={t.watchlist.form.targetPer}
-                  tooltip={t.glossary.targetPer}
-                  htmlFor="w-tper"
-                >
+            {/* Interactive What-If Workbench */}
+            <Card variant="editable" className="overflow-hidden p-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-editable-header px-5 py-3">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-ink">{t.detail.whatIfTitle}</h3>
+                  <p className="text-xs text-muted">{t.detail.whatIfSubtitle}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setDraft({})}
+                    disabled={Object.keys(draft).length === 0}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t.common.reset}
+                  </Button>
+                  <Button size="sm" onClick={saveWhatIf} disabled={isMutating}>
+                    <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                    {isMutating ? t.detail.savingAssumptions : t.detail.saveAssumptions}
+                  </Button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
+                <Field label={t.watchlist.form.targetPer} tooltip={t.glossary.targetPer} htmlFor="wi-per">
                   <Input
-                    id="w-tper"
+                    id="wi-per"
                     type="number"
                     min="0.1"
                     step="0.5"
@@ -887,13 +878,9 @@ export function StockDetailPage() {
                     className="font-mono tabular-nums"
                   />
                 </Field>
-                <Field
-                  label={t.watchlist.form.targetPbv}
-                  tooltip={t.glossary.targetPbv}
-                  htmlFor="w-tpbv"
-                >
+                <Field label={t.watchlist.form.targetPbv} tooltip={t.glossary.targetPbv} htmlFor="wi-pbv">
                   <Input
-                    id="w-tpbv"
+                    id="wi-pbv"
                     type="number"
                     min="0.1"
                     step="0.1"
@@ -905,10 +892,10 @@ export function StockDetailPage() {
                 <Field
                   label={t.watchlist.form.discountRatePct}
                   tooltip={t.glossary.discountRate}
-                  htmlFor="w-disc"
+                  htmlFor="wi-disc"
                 >
                   <Input
-                    id="w-disc"
+                    id="wi-disc"
                     type="number"
                     min={1}
                     max={50}
@@ -919,55 +906,134 @@ export function StockDetailPage() {
                   />
                 </Field>
               </div>
+            </Card>
+          </section>
 
-              <div className="mt-4 flex items-center justify-end gap-2 border-t border-border pt-4">
-                <Button variant="secondary" size="sm" onClick={resetWhatIf}>
-                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t.common.reset}
-                </Button>
-                <Button size="sm" onClick={saveWhatIf} disabled={updateMutation.isPending}>
-                  <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                  {updateMutation.isPending
-                    ? t.detail.savingAssumptions
-                    : t.detail.saveAssumptions}
-                </Button>
+          <section className="space-y-4">
+            <SectionHeader
+              title={t.radar.sectionQualityTitle}
+              subtitle={t.radar.sectionQualitySub}
+              role="calculated"
+              roleLabel={t.common.calculatedTag}
+            />
+            <QualityBreakdownCard
+              quality={stock.quality}
+              fundamentals={stock.fundamentals}
+              dividendYieldPct={liveValuation.ratios.dividendYieldPct}
+              hideLiquidityDuplicates
+            />
+          </section>
+        </div>
+      )}
+
+      {/* TAB 3: TECHNICAL & PERFORMANCE */}
+      {activeTab === 'technical' && (
+        <div className="space-y-6 animate-fade-up">
+          <section className="space-y-4">
+            <SectionHeader
+              title={t.detail.sectionTechnical}
+              subtitle={t.detail.sectionTechnicalSub}
+              role="calculated"
+              roleLabel={t.common.calculatedTag}
+            />
+            <TechnicalAnalysisSection
+              currentPrice={effectivePrice}
+              technical={effectiveTechnical}
+              signal={liveSignal}
+            />
+          </section>
+
+          <section className="space-y-4">
+            <SectionHeader
+              title={t.detail.sectionPerformance}
+              subtitle={t.detail.sectionPerformanceSub}
+              role="calculated"
+              roleLabel={t.common.calculatedTag}
+            />
+            <PerformanceSection
+              ticker={stock.ticker}
+              dailyChangePct={stock.dailyChangePct}
+              performance={effectivePerformance}
+              benchmark={merged?.benchmark ?? null}
+            />
+          </section>
+        </div>
+      )}
+
+      {/* TAB 4: MY POSITION & NOTES */}
+      {activeTab === 'position' && (
+        <div className="space-y-6 animate-fade-up">
+          {!stock.watchlistItemId && (
+            <div className="flex items-center gap-2 rounded-xl border border-brand-600/25 bg-brand-50/50 px-4 py-2.5 text-xs text-brand-700">
+              <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{t.detail.readOnlyHint}</span>
+            </div>
+          )}
+
+          <Card variant="editable" className="overflow-hidden p-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-editable-header px-5 py-3.5">
+              <div>
+                <h3 className="font-display text-sm font-bold text-ink">
+                  {t.detail.myPositionTitle}
+                </h3>
+                <p className="text-xs text-muted">{t.detail.sectionPositionSub}</p>
               </div>
+              <Button size="sm" onClick={savePosition} disabled={isMutating}>
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.detail.savePosition}
+              </Button>
+            </div>
+
+            <div className="p-5">
+              <HoldingTranchesEditor
+                rows={activeHoldingRows}
+                onChange={setHoldingDraft}
+                currentPrice={effectivePrice}
+              />
             </div>
           </Card>
 
-          <Card variant="display" className="flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-display text-sm font-bold text-ink">
-                    {t.detail.thesisTitle}
-                  </h3>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setEditModalOpen(true)}
-                  className="h-7 px-2 text-xs"
-                >
-                  <Pencil className="h-3 w-3" aria-hidden="true" />
-                  {t.common.edit}
-                </Button>
-              </div>
-              <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-muted">
-                {item.investmentThesis || t.detail.noThesis}
-              </p>
+          <Card variant="display" className="space-y-3 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-bold text-ink">{t.detail.thesisTitle}</h3>
+              <Button variant="secondary" size="sm" onClick={() => setEditModalOpen(true)}>
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                {t.detail.editStock}
+              </Button>
             </div>
-            <div className="mt-4 border-t border-border pt-3 text-xs text-muted">
-              {t.detail.updatedAt}: {formatShortDate(item.updatedAt, lang)}
+            {stock.targetBuyPrice !== null && (
+              <div className="inline-flex items-center gap-2 rounded-lg border border-brand-600/30 bg-brand-50/60 px-3 py-1.5 text-xs">
+                <span className="text-muted">{t.detail.targetBuy}:</span>
+                <strong className="font-mono text-brand-700 tabular-nums">
+                  {formatIdr(stock.targetBuyPrice)}
+                </strong>
+              </div>
+            )}
+            <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink/90">
+              {stock.investmentThesis || (
+                <span className="text-muted">{t.detail.noThesis}</span>
+              )}
+            </p>
+            <div className="border-t border-border/70 pt-2.5 text-[11px] text-muted">
+              {t.detail.updatedAt}: {formatShortDate(stock.updatedAt, lang)} ·{' '}
+              {t.detail.corporateActionNote}
             </div>
           </Card>
         </div>
-      </section>
+      )}
 
+      {/* Modals */}
       <StockFormModal
         open={editModalOpen}
         onClose={() => setEditModalOpen(false)}
-        editingItem={item}
+        editingItem={personalRecord}
+        prefillStock={personalRecord ? null : stock}
+      />
+
+      <CustomWatchlistModal
+        open={createGroupOpen}
+        onClose={() => setCreateGroupOpen(false)}
+        initialTicker={stock.ticker}
       />
 
       <SignalMethodologyModal

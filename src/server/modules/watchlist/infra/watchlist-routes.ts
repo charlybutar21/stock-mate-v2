@@ -225,7 +225,10 @@ export function createWatchlistRoutes(
     }
 
     const user = c.get('user')!;
-    const { idxCatalogRepo, watchlistRepo, marketDataProvider, snapshotStore } = getDeps(c.env.DB);
+    const { idxCatalogRepo, watchlistRepo, marketDataProvider, snapshotStore } = getDeps(
+      c.env.DB,
+      c.env.STOCK_MATE_KV,
+    );
     const useCase = new SyncIdxCatalogUseCase(
       idxCatalogRepo,
       watchlistRepo,

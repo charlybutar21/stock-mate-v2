@@ -17,6 +17,9 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
   import('./features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })),
 );
+const PortfolioPage = lazy(() =>
+  import('./features/portfolio/PortfolioPage').then((m) => ({ default: m.PortfolioPage })),
+);
 const WatchlistPage = lazy(() =>
   import('./features/watchlist/WatchlistPage').then((m) => ({ default: m.WatchlistPage })),
 );
@@ -69,7 +72,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 function GuestOnly({ children }: { children: ReactNode }) {
   const { data: user, isLoading } = useMe();
   if (isLoading) return <FullPageSkeleton />;
-  if (user) return <Navigate to="/watchlist" replace />;
+  if (user) return <Navigate to="/portfolio" replace />;
   return <Suspense fallback={<FullPageSkeleton />}>{children}</Suspense>;
 }
 
@@ -83,73 +86,90 @@ export function App() {
               <CalcModeProvider>
                 <ToastProvider>
                   <BrowserRouter>
-                  <Routes>
-                    <Route
-                      path="/login"
-                      element={
-                        <GuestOnly>
-                          <LoginPage />
-                        </GuestOnly>
-                      }
-                    />
-                    <Route
-                      path="/register"
-                      element={
-                        <GuestOnly>
-                          <RegisterPage />
-                        </GuestOnly>
-                      }
-                    />
-                    <Route
-                      path="/watchlist"
-                      element={
-                        <RequireAuth>
-                          <WatchlistPage />
-                        </RequireAuth>
-                      }
-                    />
-                    <Route
-                      path="/watchlist/:id"
-                      element={
-                        <RequireAuth>
-                          <StockDetailPage />
-                        </RequireAuth>
-                      }
-                    />
-                    <Route
-                      path="/radar"
-                      element={
-                        <RequireAuth>
-                          <RadarPage />
-                        </RequireAuth>
-                      }
-                    />
-                    <Route
-                      path="/simulator"
-                      element={
-                        <RequireAuth>
-                          <SimulatorPage />
-                        </RequireAuth>
-                      }
-                    />
-                    <Route
-                      path="/terms"
-                      element={
-                        <Suspense fallback={<FullPageSkeleton />}>
-                          <TermsPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route
-                      path="/privacy"
-                      element={
-                        <Suspense fallback={<FullPageSkeleton />}>
-                          <PrivacyPage />
-                        </Suspense>
-                      }
-                    />
-                    <Route path="*" element={<Navigate to="/watchlist" replace />} />
-                  </Routes>
+                    <Routes>
+                      <Route
+                        path="/login"
+                        element={
+                          <GuestOnly>
+                            <LoginPage />
+                          </GuestOnly>
+                        }
+                      />
+                      <Route
+                        path="/register"
+                        element={
+                          <GuestOnly>
+                            <RegisterPage />
+                          </GuestOnly>
+                        }
+                      />
+                      <Route
+                        path="/portfolio"
+                        element={
+                          <RequireAuth>
+                            <PortfolioPage />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route
+                        path="/watchlist"
+                        element={
+                          <RequireAuth>
+                            <WatchlistPage />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route
+                        path="/watchlist/:id"
+                        element={
+                          <RequireAuth>
+                            <StockDetailPage />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route
+                        path="/stocks/:ticker"
+                        element={
+                          <RequireAuth>
+                            <StockDetailPage />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route
+                        path="/screener"
+                        element={
+                          <RequireAuth>
+                            <RadarPage />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route path="/radar" element={<Navigate to="/screener" replace />} />
+                      <Route
+                        path="/simulator"
+                        element={
+                          <RequireAuth>
+                            <SimulatorPage />
+                          </RequireAuth>
+                        }
+                      />
+                      <Route
+                        path="/terms"
+                        element={
+                          <Suspense fallback={<FullPageSkeleton />}>
+                            <TermsPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="/privacy"
+                        element={
+                          <Suspense fallback={<FullPageSkeleton />}>
+                            <PrivacyPage />
+                          </Suspense>
+                        }
+                      />
+                      <Route path="*" element={<Navigate to="/portfolio" replace />} />
+                    </Routes>
                   </BrowserRouter>
                 </ToastProvider>
               </CalcModeProvider>

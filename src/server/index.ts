@@ -20,6 +20,7 @@ import {
   unsupportedMediaTypeError,
 } from './shared/http/problem';
 import { SessionRevocationStore } from './shared/http/session-token';
+import { createRateLimitMiddleware } from './shared/http/rate-limit-mw';
 import { logJson } from './shared/logger';
 import type { AppBindings, AppEnv } from './shared/types';
 import { D1AuthRepository } from './modules/auth/infra/d1-auth-repository';
@@ -245,8 +246,15 @@ export function createApp(options?: {
   app.get('/api/v1/health', handleReadiness);
   app.get('/api/v1/health/ready', handleReadiness);
 
+  const snapshotRateLimiter = createRateLimitMiddleware({
+    maxRequests: 120,
+    windowMs: 60_000,
+    keyBy: 'ip',
+    keyPrefix: 'catalog:snapshot',
+  });
+
   // Shared Edge-Cached IHSG Catalog Snapshot (0 D1 hits at 100k concurrent users)
-  app.get('/api/v1/catalog/snapshot', async (c) => {
+  app.get('/api/v1/catalog/snapshot', snapshotRateLimiter, async (c) => {
     const edgeCache = getEdgeCache();
     const cacheKey = new Request(new URL('/api/v1/catalog/snapshot', c.req.url).toString(), {
       method: 'GET',

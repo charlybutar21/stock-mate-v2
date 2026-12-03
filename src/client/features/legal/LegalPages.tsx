@@ -21,7 +21,7 @@ function LegalShell({
       <div className="mx-auto max-w-3xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
-            to="/watchlist"
+            to="/portfolio"
             className="inline-flex items-center gap-2 text-sm font-semibold text-ink hover:text-brand-700"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-solid text-white shadow-2xs">
@@ -36,7 +36,7 @@ function LegalShell({
         </div>
 
         <Link
-          to="/watchlist"
+          to="/portfolio"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-ink"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

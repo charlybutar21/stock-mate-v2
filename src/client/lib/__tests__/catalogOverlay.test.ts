@@ -11,6 +11,8 @@ import {
   type IdxSector,
 } from '@/shared/domain';
 import {
+  buildMergedCatalog,
+  filterCustomWatchlistFromMerged,
   queryCatalogSnapshot,
   type CatalogSnapshotResponse,
 } from '../catalogOverlay';
@@ -242,5 +244,94 @@ describe('catalogOverlay client Edge snapshot overlay', () => {
       sort: 'signal_desc',
     });
     expect(strongSignals.items.map((i) => i.ticker)).toEqual(['BBCA']);
+  });
+
+  it('adopts newer live Edge snapshot prices over stale personal records and filters custom watchlists client-side', () => {
+    const liveBbca = makeStock({
+      ticker: 'BBCA',
+      sector: 'FINANCIALS',
+      price: 10000,
+      eps: 480,
+      bvps: 2300,
+      roePct: 21,
+      epsGrowthPct: 10,
+    });
+    liveBbca.openPrice = 9900;
+    liveBbca.dailyChange = 100;
+    liveBbca.dailyChangePct = 1.01;
+    liveBbca.updatedAt = '2026-12-03T09:00:00.000Z';
+
+    const stalePersonal: WatchlistItemDto = {
+      ...liveBbca,
+      id: 'item_bbca_stale',
+      currentPrice: 9000, // 3 days old price
+      ownedLots: 20,
+      avgBuyPrice: 8800,
+      targetBuyPrice: 8500,
+      createdAt: '2026-11-30T00:00:00.000Z',
+      updatedAt: '2026-11-30T00:00:00.000Z',
+    };
+
+    const snapshot: CatalogSnapshotResponse = {
+      version: 1,
+      syncedAt: '2026-12-03T09:00:00.000Z',
+      syncedAtMs: Date.parse('2026-12-03T09:00:00.000Z'),
+      summary: {
+        totalStocks: 1,
+        undervalued: 0,
+        fairlyValued: 0,
+        overvalued: 1,
+        insufficientData: 0,
+        qualityScored: 1,
+        eliteQuality: 1,
+        strongQuality: 0,
+        primeOpportunities: 0,
+        strongBullish: 0,
+        constructive: 1,
+        neutralSignal: 0,
+        cautionSignal: 0,
+        lastSyncedAt: '2026-12-03T09:00:00.000Z',
+      },
+      items: [liveBbca],
+    };
+
+    const groups: CustomWatchlistGroupDto[] = [
+      {
+        id: 'grp_banks',
+        name: 'Big Banks',
+        description: null,
+        tickers: ['BBCA'],
+        stockCount: 1,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+
+    const merged = buildMergedCatalog(snapshot, [stalePersonal], groups);
+    const resolved = merged.byTicker.get('BBCA')!;
+    // Must adopt fresh live price & intraday stats while retaining personal holdings
+    expect(resolved.currentPrice).toBe(10000);
+    expect(resolved.openPrice).toBe(9900);
+    expect(resolved.dailyChange).toBe(100);
+    expect(resolved.ownedLots).toBe(20);
+    expect(resolved.avgBuyPrice).toBe(8800);
+    expect(resolved.targetBuyPrice).toBe(8500);
+
+    // Custom watchlist client filtering works with 0 Worker/D1 hits
+    const groupStocks = filterCustomWatchlistFromMerged(merged, groups[0]!, { search: 'bbc' });
+    expect(groupStocks).toHaveLength(1);
+    expect(groupStocks[0]?.currentPrice).toBe(10000);
+
+    // Newer manual price edit is preserved & suppresses contradictory intraday stats
+    const manualNewer: WatchlistItemDto = {
+      ...stalePersonal,
+      currentPrice: 9500,
+      updatedAt: '2026-12-03T10:00:00.000Z',
+    };
+    const mergedManual = buildMergedCatalog(snapshot, [manualNewer], groups);
+    const resolvedManual = mergedManual.byTicker.get('BBCA')!;
+    expect(resolvedManual.currentPrice).toBe(9500);
+    expect(resolvedManual.openPrice).toBeNull();
+    expect(resolvedManual.dailyChange).toBeNull();
   });
 });

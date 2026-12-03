@@ -124,6 +124,9 @@ export function RadarFilterPanel({
             </button>
           ))}
         </div>
+        {preset !== 'custom' && (
+          <p className="text-xs text-muted">{t.radar.presetDescriptions[preset]}</p>
+        )}
       </div>
 
       {/* Row 2: Clean 12-Col Primary Search / Sector / Sort Bar */}

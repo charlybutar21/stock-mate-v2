@@ -24,7 +24,7 @@
 ## 1. Conventions, Headers & Security Requirements
 
 - **Content-Type:** All `POST`, `PUT`, and `PATCH` endpoints require `Content-Type: application/json`, **except** body-free routes: `POST /api/v1/auth/logout`, `POST /api/v1/watchlist/sync-all`, and `POST /api/v1/watchlist/catalog/sync`.
-- **Payload Size Cap:** Maximum JSON body size is **64 KB** (`65,536 bytes`); larger payloads return `413 Payload Too Large`.
+- **Payload Size Cap:** Maximum JSON body size is **64 KB** (`65,536 bytes`) enforced both by `Content-Length` header check and streaming `ReadableStream` byte cap (aborting oversized chunked requests early before full RAM buffering); larger payloads return `413 Payload Too Large`.
 - **Correlation ID:** Clients may pass `x-correlation-id` matching `/^[A-Za-z0-9_-]{1,64}$/`; otherwise the Worker generates `req_<16-hex>`. Returned on every response header and error body.
 - **Cache-Control:** Default `/api/*` header is `no-store, no-cache, must-revalidate, private` (overridden only on `GET /api/v1/catalog/snapshot`).
 - **Authentication Cookies:**
@@ -79,7 +79,9 @@ Enforced by [`createRateLimitMiddleware`](../src/server/shared/http/rate-limit-m
 
 | Route(s) | Limit | Window | Key Strategy |
 | :--- | :---: | :---: | :--- |
+| `GET /api/v1/catalog/snapshot` | `120` req | `60s` | Per client IP (`cf-connecting-ip`) |
 | `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | `15` req | `60s` | Per client IP (`cf-connecting-ip`) |
+| `POST /api/v1/auth/login` (account throttle) | `10` req | `900s` (15m) | Per normalized email SHA-256 hash (no PII in KV keys) |
 | `POST /api/v1/watchlist/sync-all` | `6` req | `60s` | Per `userId` (fallback IP) |
 | `POST /api/v1/watchlist/catalog/sync` | `4` req | `60s` | Per `userId` (fallback IP) |
 | `GET /api/v1/market-data/idx/:ticker` | `60` req | `60s` | Per `userId` (fallback IP) |

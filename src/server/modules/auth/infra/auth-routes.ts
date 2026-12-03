@@ -17,9 +17,15 @@ import {
   setAuthCookies,
 } from '@/server/shared/http/auth-mw';
 import { parseJsonBody } from '@/server/shared/http/json-body';
+import { tooManyRequestsError } from '@/server/shared/http/problem';
 import { createRateLimitMiddleware } from '@/server/shared/http/rate-limit-mw';
 import { verifyAccessToken, type SessionRevocationStore } from '@/server/shared/http/session-token';
 import type { AppEnv } from '@/server/shared/types';
+
+interface AccountRateBucket {
+  count: number;
+  resetAtMs: number;
+}
 
 export function createAuthRoutes(
   getDeps: (db: D1Database) => {
@@ -31,10 +37,54 @@ export function createAuthRoutes(
 ): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
   const requireAuth = createAuthMiddleware(getDeps);
+  const maxRequests = options?.rateLimitMaxRequests ?? 15;
+  const windowMs = options?.rateLimitWindowMs ?? 60_000;
   const authRateLimiter = createRateLimitMiddleware({
-    maxRequests: options?.rateLimitMaxRequests ?? 15,
-    windowMs: options?.rateLimitWindowMs ?? 60_000,
+    maxRequests,
+    windowMs,
   });
+  const loginAccountBuckets = new Map<string, AccountRateBucket>();
+
+  async function enforceAccountLoginThrottle(
+    emailHash: string,
+    kv?: KVNamespace,
+  ): Promise<void> {
+    const nowMs = Date.now();
+    const accountMax = Math.max(maxRequests, 10);
+    const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
+
+    let bucket = loginAccountBuckets.get(emailHash);
+    if (!bucket || bucket.resetAtMs <= nowMs) {
+      if (loginAccountBuckets.size >= 2000) {
+        for (const [k, b] of loginAccountBuckets) {
+          if (b.resetAtMs <= nowMs) loginAccountBuckets.delete(k);
+        }
+      }
+      bucket = { count: 0, resetAtMs: nowMs + windowMs };
+      loginAccountBuckets.set(emailHash, bucket);
+    }
+    bucket.count += 1;
+    let count = bucket.count;
+
+    if (kv) {
+      const windowBucket = Math.floor(nowMs / windowMs);
+      const kvKey = `rl:auth:acct:${emailHash}:${windowBucket}`;
+      try {
+        const raw = await kv.get(kvKey);
+        const current = raw ? Number.parseInt(raw, 10) : 0;
+        count = Math.max(count, (Number.isFinite(current) ? current : 0) + 1);
+        await kv.put(kvKey, String(count), { expirationTtl: Math.max(60, windowSec + 10) });
+      } catch {
+        // Fallback to local bucket on KV read/write error
+      }
+    }
+
+    if (count > accountMax) {
+      throw tooManyRequestsError(
+        `Too many login attempts for this account. Please try again in ${windowSec} seconds.`,
+      );
+    }
+  }
 
   router.post('/register', authRateLimiter, async (c) => {
     const input = await parseJsonBody(c, registerRequestSchema);
@@ -79,6 +129,8 @@ export function createAuthRoutes(
   router.post('/login', authRateLimiter, async (c) => {
     const input = await parseJsonBody(c, loginRequestSchema);
     const { authRepo, hasher, revocationStore } = getDeps(c.env.DB);
+    const emailHash = (await hasher.hashToken(input.email.trim().toLowerCase())).slice(0, 24);
+    await enforceAccountLoginThrottle(emailHash, c.env.STOCK_MATE_KV);
     const secure = isSecureRequest(c);
     const priorRawCookie = getSessionCookieToken(c);
     const priorTokenHash = isValidSessionTokenFormat(priorRawCookie)

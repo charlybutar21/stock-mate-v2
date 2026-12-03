@@ -1,4 +1,14 @@
-import { Calculator, Info, LogOut, Moon, Radar, Star, Sun, TrendingUp } from 'lucide-react';
+import {
+  Bookmark,
+  Briefcase,
+  Calculator,
+  Info,
+  LogOut,
+  Moon,
+  Radar,
+  Sun,
+  TrendingUp,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useI18n } from '@/client/i18n/useI18n';
@@ -84,11 +94,20 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
   };
 
+  // Balanced 4-pillar DDD Navigation: Portfolio · Watchlist · Screener · Simulator
   const navItems = [
-    { to: '/watchlist', label: t.nav.watchlist, icon: Star },
-    { to: '/radar', label: t.nav.radar, icon: Radar },
+    { to: '/portfolio', label: t.nav.portfolio, icon: Briefcase },
+    { to: '/watchlist', label: t.nav.watchlist, icon: Bookmark },
+    { to: '/screener', label: t.nav.screener, icon: Radar },
     { to: '/simulator', label: t.nav.simulator, icon: Calculator },
   ];
+
+  const isNavActive = (to: string) => {
+    if (to === '/screener') {
+      return location.pathname.startsWith('/screener') || location.pathname.startsWith('/radar');
+    }
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  };
 
   const initials = (user?.name ?? 'U')
     .split(' ')
@@ -108,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b border-border bg-panel/95 backdrop-blur-xs">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
           <div className="flex h-full items-center gap-4 sm:gap-6">
-            <Link to="/watchlist" className="flex items-center gap-2 text-ink">
+            <Link to="/portfolio" className="flex items-center gap-2 text-ink">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-solid text-white shadow-2xs">
                 <TrendingUp className="h-4 w-4" aria-hidden="true" />
               </span>
@@ -117,10 +136,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </Link>
 
-            {/* Desktop Primary Navigation (mobile uses ergonomic Bottom Tab Bar below) */}
+            {/* Desktop Primary Navigation */}
             <nav className="hidden h-full items-center gap-1 md:flex" aria-label="Main navigation">
               {navItems.map((item) => {
-                const active = location.pathname.startsWith(item.to);
+                const active = isNavActive(item.to);
                 const Icon = item.icon;
                 return (
                   <Link
@@ -194,14 +213,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         </footer>
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Stockbit / Ajaib Ergonomics, >= 48px tap targets) */}
+      {/* Mobile Bottom Navigation Bar (4 balanced bounded-context tabs, >= 48px tap targets) */}
       <nav
         aria-label="Mobile navigation"
         className="fixed right-0 bottom-0 left-0 z-40 border-t border-border bg-panel/95 backdrop-blur-md md:hidden"
       >
-        <div className="grid h-16 grid-cols-3 px-2">
+        <div className="grid h-16 grid-cols-4 px-1">
           {navItems.map((item) => {
-            const active = location.pathname.startsWith(item.to);
+            const active = isNavActive(item.to);
             const Icon = item.icon;
             return (
               <Link
@@ -215,13 +234,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <span
                   className={cn(
-                    'flex h-7 w-12 items-center justify-center rounded-full transition-colors',
+                    'flex h-7 w-11 items-center justify-center rounded-full transition-colors',
                     active && 'bg-brand-50 text-brand-700',
                   )}
                 >
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </Link>
             );
           })}

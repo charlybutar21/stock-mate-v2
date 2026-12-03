@@ -10,7 +10,54 @@ import {
 export const MAX_JSON_BODY_BYTES = 64 * 1024; // 64 KB
 
 /**
- * Safely reads and validates a JSON request body with strict byte-length enforcement,
+ * Reads a request body stream up to `maxBytes`, aborting early if a chunked
+ * payload exceeds the limit so malicious clients cannot exhaust Worker memory.
+ */
+async function readBoundedBytes(c: Context<AppEnv>, maxBytes: number): Promise<Uint8Array> {
+  const body = c.req.raw.body;
+  if (!body) {
+    const buf = await c.req.arrayBuffer();
+    if (buf.byteLength > maxBytes) {
+      throw payloadTooLargeError();
+    }
+    return new Uint8Array(buf);
+  }
+
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // Ignore cancel errors on already-closed streams
+        }
+        throw payloadTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+/**
+ * Safely reads and validates a JSON request body with streaming byte-length enforcement,
  * preventing chunked/missing Content-Length DoS bypasses before JSON parsing.
  */
 export async function parseJsonBody<T extends z.ZodType>(
@@ -18,20 +65,19 @@ export async function parseJsonBody<T extends z.ZodType>(
   schema: T,
   maxBytes: number = MAX_JSON_BODY_BYTES,
 ): Promise<z.infer<T>> {
-  let buffer: ArrayBuffer;
+  let bytes: Uint8Array;
   try {
-    buffer = await c.req.arrayBuffer();
-  } catch {
+    bytes = await readBoundedBytes(c, maxBytes);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AppError') {
+      throw err;
+    }
     throw validationError('Unable to read request body.');
-  }
-
-  if (buffer.byteLength > maxBytes) {
-    throw payloadTooLargeError();
   }
 
   let rawBody: unknown;
   try {
-    const text = new TextDecoder().decode(buffer);
+    const text = new TextDecoder().decode(bytes);
     rawBody = JSON.parse(text);
   } catch {
     throw validationError('Request body must be valid JSON.');

@@ -27,9 +27,6 @@ export default defineConfig({
               if (id.includes('lucide-react')) {
                 return 'icons-vendor';
               }
-              if (id.includes('zod')) {
-                return 'validation-vendor';
-              }
               return undefined;
             },
           },

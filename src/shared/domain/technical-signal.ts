@@ -273,7 +273,7 @@ export function classifySignalRegime(score: number | null): RadarSignalRegime {
  * 1. Liquidity Cap (ADTV < Rp 500M/day -> capped at 59 / Neutral)
  * 2. Speculative / Value Trap Cap (FQS < 50 or HIGH_RISK trap -> capped at 54)
  * 3. Falling Knife Guard (Strong value + quality but bearish trend TMS < 40 -> capped at 59)
- * 4. Severe Overvaluation Cap (MoS < -20% -> capped at 69)
+ * 4. Severe Overvaluation Cap (MoS < -20% -> capped at 65)
  */
 export function calculateRadarSignal(input: RadarSignalInput): RadarSignalSummary {
   const technical = evaluateTechnicalMetrics(input.technical);

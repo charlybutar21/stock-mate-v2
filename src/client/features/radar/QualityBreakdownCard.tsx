@@ -32,11 +32,13 @@ export function QualityBreakdownCard({
   fundamentals,
   dividendYieldPct,
   compact = false,
+  hideLiquidityDuplicates = false,
 }: {
   quality: FundamentalQualitySummary;
   fundamentals: FundamentalsDto;
   dividendYieldPct: number;
   compact?: boolean;
+  hideLiquidityDuplicates?: boolean;
 }) {
   const { t, lang } = useI18n();
   const isFinancials = quality.track === 'FINANCIALS';
@@ -343,21 +345,30 @@ export function QualityBreakdownCard({
           <ShieldCheck className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />
           {t.radar.secondarySignalsTitle}
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-border/80 bg-subtle/40 px-3 py-2.5">
-            <div className="text-[11px] text-muted">{t.radar.metrics.marketCap}</div>
-            <div className="mt-1 font-mono text-sm font-bold text-ink tabular-nums">
-              {formatCompactIdr(fundamentals.marketCapIdr, lang)}
-            </div>
-          </div>
-          <div className="rounded-lg border border-border/80 bg-subtle/40 px-3 py-2.5">
-            <div className="text-[11px] text-muted">
-              <TermTooltip label={t.radar.metrics.adtv} definition={t.glossary.adtv} />
-            </div>
-            <div className="mt-1 font-mono text-sm font-bold text-ink tabular-nums">
-              {formatCompactIdr(fundamentals.adtvIdr, lang)}
-            </div>
-          </div>
+        <div
+          className={cn(
+            'grid grid-cols-2 gap-3',
+            hideLiquidityDuplicates ? 'sm:grid-cols-2' : 'sm:grid-cols-4',
+          )}
+        >
+          {!hideLiquidityDuplicates && (
+            <>
+              <div className="rounded-lg border border-border/80 bg-subtle/40 px-3 py-2.5">
+                <div className="text-[11px] text-muted">{t.radar.metrics.marketCap}</div>
+                <div className="mt-1 font-mono text-sm font-bold text-ink tabular-nums">
+                  {formatCompactIdr(fundamentals.marketCapIdr, lang)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-border/80 bg-subtle/40 px-3 py-2.5">
+                <div className="text-[11px] text-muted">
+                  <TermTooltip label={t.radar.metrics.adtv} definition={t.glossary.adtv} />
+                </div>
+                <div className="mt-1 font-mono text-sm font-bold text-ink tabular-nums">
+                  {formatCompactIdr(fundamentals.adtvIdr, lang)}
+                </div>
+              </div>
+            </>
+          )}
           <div className="rounded-lg border border-border/80 bg-subtle/40 px-3 py-2.5">
             <div className="text-[11px] text-muted">
               <TermTooltip label={t.radar.metrics.piotroski} definition={t.glossary.piotroski} />

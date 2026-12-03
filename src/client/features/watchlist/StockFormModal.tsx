@@ -1,18 +1,18 @@
 import { Sparkles } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { z } from 'zod';
-import {
-  createWatchlistSchema,
-  type CreateWatchlistRequest,
-  type MarketStockDto,
-  type UpdateWatchlistRequest,
-  type WatchlistItemDto,
+import type {
+  CreateWatchlistRequest,
+  IdxMarketQuoteDto,
+  MarketStockDto,
+  UpdateWatchlistRequest,
+  WatchlistItemDto,
 } from '@/shared/contracts';
 import {
   DEFAULT_DISCOUNT_RATE_PCT,
   DEFAULT_PROJECTION_YEARS,
   DEFAULT_TERMINAL_GROWTH_PCT,
   IDX_SECTORS,
+  MIN_IDX_PRICE,
   round2,
   type IdxSector,
 } from '@/shared/domain';
@@ -37,6 +37,9 @@ import {
   useFetchIdxQuote,
   useUpdateWatchlistItem,
 } from './useWatchlist';
+
+const MAX_IDX_PRICE = 100_000_000;
+const TICKER_REGEX = /^[A-Z]{4}$/;
 
 function parseOptionalInt(raw: string): number | null {
   const trimmed = raw.trim();
@@ -80,6 +83,58 @@ export function StockFormModal({ open, onClose, editingItem, prefillStock }: Sto
   );
 }
 
+type ExtendedQualityFields = Partial<
+  Pick<
+    IdxMarketQuoteDto['fundamentals'],
+    | 'marketCapIdr'
+    | 'adtvIdr'
+    | 'roaPct'
+    | 'roicPct'
+    | 'operatingMarginPct'
+    | 'netMarginPct'
+    | 'revenueGrowthPct'
+    | 'netIncomeGrowthPct'
+    | 'currentRatio'
+    | 'netDebtToEbitda'
+    | 'equityToAssetsPct'
+    | 'wholesaleDer'
+    | 'cfoToNetIncome'
+    | 'fcfMarginPct'
+    | 'fcfYieldPct'
+    | 'cfoPositive'
+    | 'fcfPositive'
+    | 'piotroskiFScore'
+    | 'altmanZScore'
+  >
+>;
+
+function extractExtendedFields(
+  source: MarketStockDto['fundamentals'] | IdxMarketQuoteDto['fundamentals'] | undefined,
+): ExtendedQualityFields {
+  if (!source) return {};
+  return {
+    marketCapIdr: source.marketCapIdr ?? null,
+    adtvIdr: source.adtvIdr ?? null,
+    roaPct: source.roaPct ?? null,
+    roicPct: source.roicPct ?? null,
+    operatingMarginPct: source.operatingMarginPct ?? null,
+    netMarginPct: source.netMarginPct ?? null,
+    revenueGrowthPct: source.revenueGrowthPct ?? null,
+    netIncomeGrowthPct: source.netIncomeGrowthPct ?? null,
+    currentRatio: source.currentRatio ?? null,
+    netDebtToEbitda: source.netDebtToEbitda ?? null,
+    equityToAssetsPct: source.equityToAssetsPct ?? null,
+    wholesaleDer: source.wholesaleDer ?? null,
+    cfoToNetIncome: source.cfoToNetIncome ?? null,
+    fcfMarginPct: source.fcfMarginPct ?? null,
+    fcfYieldPct: source.fcfYieldPct ?? null,
+    cfoPositive: source.cfoPositive ?? null,
+    fcfPositive: source.fcfPositive ?? null,
+    piotroskiFScore: source.piotroskiFScore ?? null,
+    altmanZScore: source.altmanZScore ?? null,
+  };
+}
+
 function StockFormBody({
   onClose,
   editingItem,
@@ -89,7 +144,7 @@ function StockFormBody({
   editingItem?: WatchlistItemDto | null;
   prefillStock?: MarketStockDto | null;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const createMutation = useCreateWatchlistItem();
   const updateMutation = useUpdateWatchlistItem();
   const fetchQuoteMutation = useFetchIdxQuote();
@@ -115,6 +170,11 @@ function StockFormBody({
       : '',
   );
   const [investmentThesis, setInvestmentThesis] = useState(seed?.investmentThesis ?? '');
+
+  // Preserve extended FQS metrics from prefill or Auto-Fill so FQS quality scores are never lost
+  const [extendedQuality, setExtendedQuality] = useState<ExtendedQualityFields>(() =>
+    extractExtendedFields(f0),
+  );
 
   // Only 6 Essential Industry-Standard Key Stats + 3 Valuation Benchmarks
   const [periodLabel, setPeriodLabel] = useState(f0?.periodLabel ?? 'TTM');
@@ -150,10 +210,13 @@ function StockFormBody({
     setFormError(null);
     setAutoFillNotice(null);
     const clean = ticker.trim().toUpperCase();
-    if (!/^[A-Z]{4}$/.test(clean)) {
+    if (!TICKER_REGEX.test(clean)) {
       setFieldErrors((prev) => ({
         ...prev,
-        ticker: 'Must be a 4-letter IDX ticker (e.g. BBCA)',
+        ticker:
+          lang === 'id'
+            ? 'Masukkan kode saham 4 huruf (contoh: BBCA)'
+            : 'Must be a 4-letter IDX ticker (e.g. BBCA)',
       }));
       return;
     }
@@ -175,6 +238,7 @@ function StockFormBody({
       );
       setTargetPer(String(quote.fundamentals.targetPer));
       setTargetPbv(String(quote.fundamentals.targetPbv));
+      setExtendedQuality(extractExtendedFields(quote.fundamentals));
       setFieldErrors({});
       setAutoFillNotice(t.watchlist.autoFillSuccess);
     } catch (err) {
@@ -191,56 +255,66 @@ function StockFormBody({
     setFieldErrors({});
     setFormError(null);
 
-    const validHoldingTranches = holdingRows
-      .map((r) => ({
-        lots: r.lots.trim() ? Math.round(Number(r.lots)) : 0,
-        buyPrice: r.buyPrice.trim() ? round2(Number(r.buyPrice)) : 0,
-      }))
-      .filter((r) => r.lots >= 1 && r.buyPrice >= 1);
+    const cleanTicker = ticker.trim().toUpperCase();
+    const cleanCompany = companyName.trim();
+    const parsedPrice = Number(currentPrice);
+    const parsedTargetBuy = parseOptionalInt(targetBuyPrice);
+    const parsedEps = parseOptionalInt(eps);
+    const parsedBvps = parseOptionalInt(bvps);
+    const parsedDps = parseOptionalInt(dps);
+    const parsedRoe = parseOptionalFloat(roePct);
+    const parsedDer = sector === 'FINANCIALS' ? null : parseOptionalFloat(der);
+    const parsedEpsGrowth = parseOptionalFloat(epsGrowthPct);
+    const parsedTargetPer = parseOptionalFloat(targetPer);
+    const parsedTargetPbv = parseOptionalFloat(targetPbv);
+    const parsedDiscountRate = discountRatePct.trim()
+      ? Number(discountRatePct)
+      : DEFAULT_DISCOUNT_RATE_PCT;
 
-    const payloadCandidate = {
-      ticker: ticker.trim().toUpperCase(),
-      companyName: companyName.trim(),
-      sector,
-      currentPrice: Number(currentPrice),
-      holdingTranches: validHoldingTranches,
-      targetBuyPrice: parseOptionalInt(targetBuyPrice),
-      investmentThesis: investmentThesis.trim() || null,
-      fundamentals: {
-        periodLabel: periodLabel.trim() || null,
-        eps: parseOptionalInt(eps),
-        bvps: parseOptionalInt(bvps),
-        dps: parseOptionalInt(dps),
-        roePct: parseOptionalFloat(roePct),
-        der: sector === 'FINANCIALS' ? null : parseOptionalFloat(der),
-        epsGrowthPct: parseOptionalFloat(epsGrowthPct),
-        targetPer: parseOptionalFloat(targetPer),
-        targetPbv: parseOptionalFloat(targetPbv),
-        discountRatePct: discountRatePct.trim()
-          ? Number(discountRatePct)
-          : DEFAULT_DISCOUNT_RATE_PCT,
-        projectionYears: f0?.projectionYears ?? DEFAULT_PROJECTION_YEARS,
-        terminalGrowthPct: f0?.terminalGrowthPct ?? DEFAULT_TERMINAL_GROWTH_PCT,
-        dividendGrowthPct: null,
-      },
-    };
+    const nextErrors: Record<string, string> = {};
+    if (!TICKER_REGEX.test(cleanTicker)) {
+      nextErrors.ticker =
+        lang === 'id'
+          ? 'Kode saham harus 4 huruf (contoh: BBCA)'
+          : 'Must be a 4-letter IDX ticker (e.g. BBCA)';
+    }
+    if (!cleanCompany || cleanCompany.length > 120) {
+      nextErrors.companyName =
+        lang === 'id'
+          ? 'Nama perusahaan wajib diisi (maks 120 karakter)'
+          : 'Company name is required (max 120 chars)';
+    }
+    if (
+      !Number.isInteger(parsedPrice) ||
+      parsedPrice < MIN_IDX_PRICE ||
+      parsedPrice > MAX_IDX_PRICE
+    ) {
+      nextErrors.currentPrice =
+        lang === 'id' ? 'Harga harus bilangan bulat ≥ Rp 1' : 'Must be an integer ≥ Rp 1';
+    }
+    if (
+      parsedTargetBuy !== null &&
+      (!Number.isFinite(parsedTargetBuy) ||
+        parsedTargetBuy < MIN_IDX_PRICE ||
+        parsedTargetBuy > MAX_IDX_PRICE)
+    ) {
+      nextErrors.targetBuyPrice =
+        lang === 'id' ? 'Target beli harus ≥ Rp 1' : 'Target buy must be ≥ Rp 1';
+    }
+    if (parsedTargetPer !== null && (!Number.isFinite(parsedTargetPer) || parsedTargetPer <= 0 || parsedTargetPer > 1000)) {
+      nextErrors.targetPer = lang === 'id' ? 'Target PER harus > 0' : 'Target P/E must be > 0';
+    }
+    if (parsedTargetPbv !== null && (!Number.isFinite(parsedTargetPbv) || parsedTargetPbv <= 0 || parsedTargetPbv > 500)) {
+      nextErrors.targetPbv = lang === 'id' ? 'Target PBV harus > 0' : 'Target P/B must be > 0';
+    }
+    if (!Number.isFinite(parsedDiscountRate) || parsedDiscountRate < 1 || parsedDiscountRate > 50) {
+      nextErrors.discountRatePct =
+        lang === 'id' ? 'Target imbal hasil harus 1–50%' : 'Discount rate must be 1–50%';
+    }
 
-    const parsed = createWatchlistSchema.safeParse(payloadCandidate);
-    if (!parsed.success) {
-      const flat = z.flattenError(parsed.error);
-      const next: Record<string, string> = {};
-      for (const [k, v] of Object.entries(flat.fieldErrors)) {
-        if (v?.[0]) next[k] = v[0];
-      }
-      setFieldErrors(next);
-      if (
-        next.ticker ||
-        next.companyName ||
-        next.currentPrice ||
-        next.ownedLots ||
-        next.avgBuyPrice ||
-        next.targetBuyPrice
-      ) {
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      if (nextErrors.ticker || nextErrors.companyName || nextErrors.currentPrice || nextErrors.targetBuyPrice) {
         setTab('basic');
       } else {
         setTab('fundamentals');
@@ -248,14 +322,58 @@ function StockFormBody({
       return;
     }
 
+    const validHoldingTranches = holdingRows
+      .map((r) => ({
+        lots: r.lots.trim() ? Math.round(Number(r.lots)) : 0,
+        buyPrice: r.buyPrice.trim() ? round2(Number(r.buyPrice)) : 0,
+      }))
+      .filter((r) => r.lots >= 1 && r.buyPrice >= 1);
+
+    const payload: CreateWatchlistRequest = {
+      ticker: cleanTicker,
+      companyName: cleanCompany,
+      sector,
+      currentPrice: parsedPrice,
+      ownedLots: 0,
+      holdingTranches: validHoldingTranches,
+      targetBuyPrice: parsedTargetBuy,
+      investmentThesis: investmentThesis.trim() || null,
+      fundamentals: {
+        ...extendedQuality,
+        periodLabel: periodLabel.trim() || null,
+        eps: Number.isNaN(parsedEps) ? null : parsedEps,
+        bvps: Number.isNaN(parsedBvps) ? null : parsedBvps,
+        dps: parsedDps !== null && parsedDps >= 0 ? parsedDps : null,
+        roePct: Number.isNaN(parsedRoe) ? null : parsedRoe,
+        der: parsedDer !== null && parsedDer >= 0 ? parsedDer : null,
+        epsGrowthPct: Number.isNaN(parsedEpsGrowth) ? null : parsedEpsGrowth,
+        targetPer: Number.isNaN(parsedTargetPer) ? null : parsedTargetPer,
+        targetPbv: Number.isNaN(parsedTargetPbv) ? null : parsedTargetPbv,
+        discountRatePct: parsedDiscountRate,
+        projectionYears: f0?.projectionYears ?? DEFAULT_PROJECTION_YEARS,
+        terminalGrowthPct: f0?.terminalGrowthPct ?? DEFAULT_TERMINAL_GROWTH_PCT,
+        dividendGrowthPct: null,
+      },
+    };
+
     try {
       if (editingItem) {
+        const updatePayload: UpdateWatchlistRequest = {
+          ticker: payload.ticker,
+          companyName: payload.companyName,
+          sector: payload.sector,
+          currentPrice: payload.currentPrice,
+          holdingTranches: payload.holdingTranches,
+          targetBuyPrice: payload.targetBuyPrice,
+          investmentThesis: payload.investmentThesis,
+          fundamentals: payload.fundamentals,
+        };
         await updateMutation.mutateAsync({
           id: editingItem.id,
-          payload: parsed.data as UpdateWatchlistRequest,
+          payload: updatePayload,
         });
       } else {
-        await createMutation.mutateAsync(parsed.data as CreateWatchlistRequest);
+        await createMutation.mutateAsync(payload);
       }
       onClose();
     } catch (err) {
@@ -518,6 +636,7 @@ function StockFormBody({
                   label={t.watchlist.form.targetPer}
                   tooltip={t.glossary.targetPer}
                   htmlFor="f-tper"
+                  error={fieldErrors.targetPer}
                 >
                   <Input
                     id="f-tper"
@@ -534,6 +653,7 @@ function StockFormBody({
                   label={t.watchlist.form.targetPbv}
                   tooltip={t.glossary.targetPbv}
                   htmlFor="f-tpbv"
+                  error={fieldErrors.targetPbv}
                 >
                   <Input
                     id="f-tpbv"
@@ -550,6 +670,7 @@ function StockFormBody({
                   label={t.watchlist.form.discountRatePct}
                   tooltip={t.glossary.discountRate}
                   htmlFor="f-disc"
+                  error={fieldErrors.discountRatePct}
                 >
                   <Input
                     id="f-disc"

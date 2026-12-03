@@ -199,6 +199,8 @@ export function decodePerformanceDto(
 
 export type CatalogFallbackRecord = QualityMetricColumnsRecord &
   Partial<TechnicalPerformanceColumnsRecord> & {
+    currentPrice?: number;
+    syncedAt?: number;
     openPrice?: number | null;
     dailyChange?: number | null;
     dailyChangeBps?: number | null;
@@ -209,6 +211,26 @@ export function mapRecordToDto(
   nowMs = Date.now(),
   catalogFallback?: CatalogFallbackRecord | null,
 ): WatchlistItemDto {
+  // When the live IDX catalog snapshot is strictly newer than the user's saved record,
+  // adopt the live market price so portfolio P&L, valuation MoS, and intraday changes stay
+  // 100% synchronized. If the user manually edited the record more recently, keep their price
+  // and suppress contradictory intraday deltas when prices diverge.
+  const hasNewerCatalogPrice =
+    catalogFallback?.currentPrice !== undefined &&
+    catalogFallback.currentPrice >= 1 &&
+    catalogFallback.syncedAt !== undefined &&
+    catalogFallback.syncedAt > record.updatedAt;
+  const effectiveCurrentPrice = hasNewerCatalogPrice
+    ? catalogFallback.currentPrice!
+    : record.currentPrice;
+  const effectiveUpdatedAtMs = hasNewerCatalogPrice
+    ? Math.max(record.updatedAt, catalogFallback.syncedAt!)
+    : record.updatedAt;
+  const canAttachIntraday =
+    hasNewerCatalogPrice ||
+    catalogFallback?.currentPrice === undefined ||
+    catalogFallback.currentPrice === effectiveCurrentPrice;
+
   const f = record.fundamentals;
   const roePct = fromBps(f.roeBps);
   const der = fromX100(f.derX100);
@@ -251,7 +273,7 @@ export function mapRecordToDto(
 
   const valuation = calculateValuation({
     sector: record.sector,
-    currentPrice: record.currentPrice,
+    currentPrice: effectiveCurrentPrice,
     eps: f.eps,
     bvps: f.bvps,
     dps: f.dps,
@@ -268,7 +290,7 @@ export function mapRecordToDto(
 
   const quality = calculateFundamentalQuality({
     sector: record.sector,
-    currentPrice: record.currentPrice,
+    currentPrice: effectiveCurrentPrice,
     eps: f.eps,
     dps: f.dps,
     roePct,
@@ -300,13 +322,13 @@ export function mapRecordToDto(
   const technical = decodeTechnicalDto(catalogFallback);
   const performance = decodePerformanceDto(catalogFallback);
   const signal = calculateRadarSignal({
-    currentPrice: record.currentPrice,
+    currentPrice: effectiveCurrentPrice,
     fqsScore: quality.score,
     mosPct: valuation.mosPct,
     valueTrapRiskLevel: valuation.valueTrapShield.riskLevel,
     adtvIdr,
     technical: {
-      currentPrice: record.currentPrice,
+      currentPrice: effectiveCurrentPrice,
       ...technical,
     },
   });
@@ -327,11 +349,11 @@ export function mapRecordToDto(
     ticker: record.ticker,
     companyName: record.companyName,
     sector: record.sector,
-    currentPrice: record.currentPrice,
-    openPrice: catalogFallback?.openPrice ?? null,
-    dailyChange: catalogFallback?.dailyChange ?? null,
+    currentPrice: effectiveCurrentPrice,
+    openPrice: canAttachIntraday ? (catalogFallback?.openPrice ?? null) : null,
+    dailyChange: canAttachIntraday ? (catalogFallback?.dailyChange ?? null) : null,
     dailyChangePct:
-      catalogFallback?.dailyChangeBps !== undefined
+      canAttachIntraday && catalogFallback?.dailyChangeBps !== undefined
         ? fromBps(catalogFallback.dailyChangeBps)
         : null,
     ownedLots: record.ownedLots,
@@ -340,8 +362,8 @@ export function mapRecordToDto(
     targetBuyPrice: record.targetBuyPrice,
     investmentThesis: record.investmentThesis,
     createdAt: new Date(record.createdAt).toISOString(),
-    updatedAt: new Date(record.updatedAt).toISOString(),
-    isStale: isStaleTimestamp(record.updatedAt, nowMs),
+    updatedAt: new Date(effectiveUpdatedAtMs).toISOString(),
+    isStale: isStaleTimestamp(effectiveUpdatedAtMs, nowMs),
     fundamentals: {
       periodLabel: f.periodLabel,
       eps: f.eps,

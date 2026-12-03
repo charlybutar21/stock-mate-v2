@@ -2,74 +2,61 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
+  Award,
   Briefcase,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
   Eye,
   EyeOff,
-  Filter,
-  Layers,
   PieChart,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import type { CatalogSummaryDto } from '@/shared/contracts';
 import type { PortfolioRiskSummary } from '@/shared/domain';
 import { CalcModeSwitcher } from '@/client/components/ui/CalcModeSwitcher';
 import {
   Badge,
   Card,
   cn,
-  SectionHeader,
   Skeleton,
   TermTooltip,
 } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
-import { formatIdr, formatNumber, formatPercent, formatShortDate } from '@/client/lib/formatters';
+import { formatIdr, formatNumber, formatPercent } from '@/client/lib/formatters';
 import { useCalcMode } from '@/client/lib/useCalcMode';
-import { MASKED_IDR, usePrivacy } from '@/client/lib/usePrivacy';
+import { MASKED_IDR, MASKED_LOTS, usePrivacy } from '@/client/lib/usePrivacy';
 import { PortfolioRiskXrayCard } from './PortfolioRiskXrayCard';
 
 export interface PortfolioKpis {
   myStocksCount: number;
+  totalLots: number;
   portfolioMarketValue: number;
   totalInvestedCapital: number;
   totalNetPnL: number | null;
   totalNetPnLPct: number | null;
+  undervaluedCount: number;
+  fairlyValuedCount: number;
+  overvaluedCount: number;
+  avgQualityScore: number | null;
 }
 
 interface PortfolioOverviewSectionProps {
   kpis: PortfolioKpis;
   portfolioRisk: PortfolioRiskSummary;
-  summary: CatalogSummaryDto | undefined;
-  customGroupsCount: number;
   isPersonalLoading: boolean;
-  isCatalogLoading: boolean;
-  isMyStocksTabActive: boolean;
-  isUndervaluedQuickFilterActive: boolean;
   showXray: boolean;
   onToggleXray: () => void;
-  onToggleMyStocksTab: () => void;
-  onToggleUndervaluedFilter: () => void;
 }
 
 export function PortfolioOverviewSection({
   kpis,
   portfolioRisk,
-  summary,
-  customGroupsCount,
   isPersonalLoading,
-  isCatalogLoading,
-  isMyStocksTabActive,
-  isUndervaluedQuickFilterActive,
   showXray,
   onToggleXray,
-  onToggleMyStocksTab,
-  onToggleUndervaluedFilter,
 }: PortfolioOverviewSectionProps) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const { hideBalances, toggleHideBalances } = usePrivacy();
   const { isBrokerGross } = useCalcMode();
 
@@ -78,14 +65,15 @@ export function PortfolioOverviewSection({
 
   return (
     <section className="space-y-4 animate-fade-up" aria-label={t.watchlist.sectionOverview}>
-      <SectionHeader
-        title={t.watchlist.sectionOverview}
-        subtitle={t.watchlist.sectionOverviewSub}
-        action={<CalcModeSwitcher />}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold tracking-wide text-muted uppercase">
+          {t.watchlist.sectionOverview}
+        </span>
+        <CalcModeSwitcher />
+      </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Primary Portfolio Display Card */}
+        {/* Primary Portfolio Value & P&L Card */}
         <Card variant="display" className="border-t-2 border-t-brand-600 p-5 lg:col-span-7">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
             <div>
@@ -180,98 +168,72 @@ export function PortfolioOverviewSection({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={onToggleMyStocksTab}
-              aria-pressed={isMyStocksTabActive}
-              className={cn(
-                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors cursor-pointer',
-                isMyStocksTabActive
-                  ? 'border-brand-600/40 bg-brand-50 text-brand-700'
-                  : 'border-border bg-panel text-ink hover:border-brand-600/40 hover:bg-brand-50 hover:text-brand-700',
-              )}
-            >
+            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-panel px-3 py-1 text-xs font-semibold text-ink">
               <Briefcase className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
-              <span className="font-mono">{kpis.myStocksCount}</span>
-              <span>{t.watchlist.tabMyStocks}</span>
-            </button>
+              <span className="font-mono tabular-nums">{kpis.myStocksCount}</span>
+              <span className="text-muted">{t.watchlist.xray.stocksCountLabel}</span>
+              <span className="text-border">·</span>
+              <span className="font-mono tabular-nums">
+                {hideBalances ? MASKED_LOTS : formatNumber(kpis.totalLots)}
+              </span>
+              <span className="text-muted">{t.common.lots}</span>
+            </div>
           </div>
         </Card>
 
-        {/* Secondary Insight Cards */}
+        {/* Secondary Portfolio-Scoped Insight Cards (strictly Portfolio domain!) */}
         <div className="grid grid-cols-2 gap-4 lg:col-span-5">
-          <button
-            type="button"
-            onClick={onToggleUndervaluedFilter}
-            title={t.watchlist.filterByUndervaluedHint}
-            aria-pressed={isUndervaluedQuickFilterActive}
-            className={cn(
-              'flex flex-col justify-between rounded-xl border p-4 sm:p-5 text-left transition-all cursor-pointer surface-interactive',
-              isUndervaluedQuickFilterActive
-                ? 'border-positive-600 bg-positive-50/60'
-                : 'border-border bg-display hover:bg-panel',
-            )}
-          >
-            <div className="flex w-full items-center justify-between">
+          <Card variant="display" className="flex flex-col justify-between p-4 sm:p-5">
+            <div className="flex items-center justify-between">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-positive-50 text-positive-700">
                 <TrendingUp className="h-4 w-4" aria-hidden="true" />
               </span>
-              {isUndervaluedQuickFilterActive ? (
-                <Badge tone="positive">{t.common.activeTag}</Badge>
-              ) : (
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wide text-muted uppercase">
-                  <Filter className="h-3 w-3" aria-hidden="true" />
-                  {t.common.filterTag}
-                </span>
-              )}
+              <Badge tone="neutral">{t.watchlist.tabMyStocks}</Badge>
             </div>
             <div className="mt-4">
               <div className="text-xs font-medium text-muted">
-                <TermTooltip
-                  label={t.watchlist.kpiUndervalued}
-                  definition={t.glossary.marginOfSafety}
-                />
+                {t.watchlist.portfolioValuationMix}
               </div>
-              <div className="mt-1 font-mono text-2xl font-bold text-positive-700 tabular-nums sm:text-3xl">
-                {isCatalogLoading && !summary ? (
-                  <Skeleton className="h-8 w-14" />
-                ) : (
-                  formatNumber(summary?.undervalued ?? 0)
-                )}
-              </div>
-            </div>
-          </button>
-
-          <Card variant="display" className="flex flex-col justify-between p-4 sm:p-5">
-            <div className="flex items-center justify-between gap-1">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-subtle text-ink">
-                <Layers className="h-4 w-4" aria-hidden="true" />
-              </span>
-              {summary?.lastSyncedAt && (
-                <span
-                  className="inline-flex items-center gap-1 truncate text-[10px] font-medium text-muted"
-                  title={`${t.watchlist.lastSyncedPrefix}: ${formatShortDate(summary.lastSyncedAt, lang)}`}
-                >
-                  <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{formatShortDate(summary.lastSyncedAt, lang)}</span>
-                </span>
-              )}
-            </div>
-            <div className="mt-4">
-              <div className="text-xs font-medium text-muted">{t.watchlist.kpiSyncedIhsg}</div>
-              <div className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums sm:text-3xl">
-                {isCatalogLoading && !summary ? (
-                  <Skeleton className="h-8 w-14" />
-                ) : (
-                  formatNumber(summary?.totalStocks ?? 0)
-                )}
-              </div>
-              {!isPersonalLoading && (
-                <div className="mt-1 font-mono text-[11px] text-muted tabular-nums">
-                  {kpis.myStocksCount} {t.watchlist.tabMyStocks} · {customGroupsCount}{' '}
-                  {t.watchlist.tabCustomGroupLabel}
+              {isPersonalLoading ? (
+                <Skeleton className="mt-2 h-7 w-24" />
+              ) : (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-xs font-bold tabular-nums">
+                  <span className="rounded-md bg-positive-50 px-2 py-0.5 text-positive-700">
+                    {kpis.undervaluedCount} {t.valuationStatus.UNDERVALUED.split(' ')[0]}
+                  </span>
+                  <span className="rounded-md bg-warning-50 px-2 py-0.5 text-warning-700">
+                    {kpis.fairlyValuedCount} {t.valuationStatus.FAIRLY_VALUED.split(' ')[0]}
+                  </span>
+                  <span className="rounded-md bg-negative-50 px-2 py-0.5 text-negative-600">
+                    {kpis.overvaluedCount} {t.valuationStatus.OVERVALUED.split(' ')[0]}
+                  </span>
                 </div>
               )}
+            </div>
+          </Card>
+
+          <Card variant="display" className="flex flex-col justify-between p-4 sm:p-5">
+            <div className="flex items-center justify-between">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+                <Award className="h-4 w-4" aria-hidden="true" />
+              </span>
+            </div>
+            <div className="mt-4">
+              <div className="text-xs font-medium text-muted">
+                <TermTooltip label={t.watchlist.portfolioAvgQuality} definition={t.glossary.fqs} />
+              </div>
+              <div className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums sm:text-3xl">
+                {isPersonalLoading ? (
+                  <Skeleton className="h-8 w-14" />
+                ) : kpis.avgQualityScore !== null ? (
+                  <>
+                    {kpis.avgQualityScore}
+                    <span className="text-sm font-medium text-muted">/100</span>
+                  </>
+                ) : (
+                  '–'
+                )}
+              </div>
             </div>
           </Card>
         </div>

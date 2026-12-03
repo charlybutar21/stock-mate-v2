@@ -26,12 +26,10 @@ import {
 import { useI18n } from '@/client/i18n/useI18n';
 import { formatPercent, formatShortDate } from '@/client/lib/formatters';
 import { useDebouncedValue } from '@/client/lib/useDebouncedValue';
-import { useToast } from '@/client/lib/useToast';
 import { statusTone } from '@/client/lib/valuationTone';
 import { CustomWatchlistModal } from '@/client/features/watchlist/CustomWatchlistModal';
 import {
   useCustomWatchlists,
-  useEnsureWatchlistItem,
   useIdxCatalog,
 } from '@/client/features/watchlist/useWatchlist';
 import { QualityBreakdownCard } from './QualityBreakdownCard';
@@ -121,7 +119,6 @@ function parseOptionalNumber(raw: string): number | undefined {
 export function RadarPage() {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
-  const { showToast } = useToast();
 
   const [preset, setPreset] = useState<RadarPresetId>('all');
   const [filters, setFilters] = useState<RadarFilterState>(DEFAULT_RADAR_FILTERS);
@@ -130,11 +127,10 @@ export function RadarPage() {
   const [pageSize, setPageSize] = useState(10);
   const [xrayStock, setXrayStock] = useState<MarketStockDto | null>(null);
   const [methodologyOpen, setMethodologyOpen] = useState(false);
-  const [openingTicker, setOpeningTicker] = useState<string | null>(null);
   const [createGroupSeedTicker, setCreateGroupSeedTicker] = useState<string | null>(null);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
 
-  const debouncedSearch = useDebouncedValue(filters.search, 250);
+  const debouncedSearch = useDebouncedValue(filters.search, 200);
 
   const catalogQuery: Partial<CatalogQuery> = {
     search: debouncedSearch.trim() || undefined,
@@ -159,7 +155,6 @@ export function RadarPage() {
 
   const { data: catalogData, isLoading, isFetching, isError } = useIdxCatalog(catalogQuery, true);
   const { data: customGroups = [] } = useCustomWatchlists();
-  const ensureWatchlistItem = useEnsureWatchlistItem();
 
   const applyPreset = (id: Exclude<RadarPresetId, 'custom'>) => {
     setPreset(id);
@@ -201,36 +196,13 @@ export function RadarPage() {
         activeAdvancedCount > 0,
     );
 
-  const handleOpenDetail = async (stock: MarketStockDto) => {
-    if (stock.watchlistItemId) {
-      navigate(`/watchlist/${stock.watchlistItemId}`);
-      return;
-    }
-    setOpeningTicker(stock.ticker);
-    try {
-      const ensured = await ensureWatchlistItem.mutateAsync(stock.ticker);
-      navigate(`/watchlist/${ensured.id}`);
-    } catch {
-      showToast(t.common.unexpectedError, 'error');
-    } finally {
-      setOpeningTicker(null);
-    }
+  // Zero-write instant navigation directly to /stocks/:ticker and /simulator?ticker=
+  const handleOpenDetail = (stock: MarketStockDto) => {
+    navigate(`/stocks/${stock.ticker}`, { state: { from: '/screener' } });
   };
 
-  const handleOpenSimulator = async (stock: MarketStockDto) => {
-    if (stock.watchlistItemId) {
-      navigate(`/simulator?stockId=${stock.watchlistItemId}`);
-      return;
-    }
-    setOpeningTicker(stock.ticker);
-    try {
-      const ensured = await ensureWatchlistItem.mutateAsync(stock.ticker);
-      navigate(`/simulator?stockId=${ensured.id}`);
-    } catch {
-      showToast(t.common.unexpectedError, 'error');
-    } finally {
-      setOpeningTicker(null);
-    }
+  const handleOpenSimulator = (stock: MarketStockDto) => {
+    navigate(`/simulator?ticker=${stock.ticker}`);
   };
 
   const summary = catalogData?.summary;
@@ -508,7 +480,7 @@ export function RadarPage() {
             items={items}
             isFetching={isFetching}
             activeSector={filters.sector}
-            openingTicker={openingTicker}
+            openingTicker={null}
             customGroups={customGroups}
             onToggleSector={(sec) =>
               patchFilters({ sector: filters.sector === sec ? '' : sec })
