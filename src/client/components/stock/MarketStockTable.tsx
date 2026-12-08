@@ -30,8 +30,8 @@ import {
 import { useCalcMode } from '@/client/lib/useCalcMode';
 import { MASKED_IDR, MASKED_LOTS } from '@/client/lib/usePrivacy';
 import { statusTone } from '@/client/lib/valuationTone';
-import { QualityScoreBadge } from '@/client/features/radar/QualityScoreBadge';
-import { SignalBadge } from '@/client/features/radar/SignalBadge';
+import { QualityScoreBadge } from './QualityScoreBadge';
+import { SignalBadge } from './SignalBadge';
 import { AddToWatchlistMenu } from './AddToWatchlistMenu';
 
 export interface MarketStockTableProps {

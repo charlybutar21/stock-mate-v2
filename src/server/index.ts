@@ -37,6 +37,13 @@ import { createWatchlistRoutes } from './modules/watchlist/infra/watchlist-route
 import type { IdxMarketDataProvider } from './modules/market-data/domain/market-data.types';
 import { TradingViewIdxProvider } from './modules/market-data/infra/tradingview-provider';
 import { createMarketDataRoutes } from './modules/market-data/infra/market-data-routes';
+import { createPriceDriverCache } from './modules/price-driver/application/analyze-price-driver-use-case';
+import type {
+  PriceDriverSummarizer,
+  StockNewsProvider,
+} from './modules/price-driver/domain/price-driver.ports';
+import { GoogleNewsRssProvider } from './modules/price-driver/infra/google-news-rss-provider';
+import { createPriceDriverRoutes } from './modules/price-driver/infra/price-driver-routes';
 
 const SAFE_CORRELATION_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
 const JSON_BODY_FREE_POST_PATHS = new Set([
@@ -76,6 +83,8 @@ function getEdgeCache(): Cache | null {
 
 export function createApp(options?: {
   marketDataProvider?: IdxMarketDataProvider;
+  newsProvider?: StockNewsProvider;
+  priceDriverSummarizer?: PriceDriverSummarizer;
   authRateLimitMax?: number;
   authRateLimitWindowMs?: number;
 }) {
@@ -83,9 +92,12 @@ export function createApp(options?: {
   const hasher = new WebCryptoHasher();
   const revocationStore = new SessionRevocationStore();
   const snapshotStore = new CatalogSnapshotStore();
+  const priceDriverCache = createPriceDriverCache();
   const tradingViewProvider = new TradingViewIdxProvider();
   const marketDataProvider: IdxMarketDataProvider =
     options?.marketDataProvider ?? tradingViewProvider;
+  const newsProvider: StockNewsProvider = options?.newsProvider ?? new GoogleNewsRssProvider();
+  const priceDriverSummarizer = options?.priceDriverSummarizer;
 
   const getDeps = (d1: D1Database, kv?: KVNamespace) => {
     const db = drizzle(d1, { schema });
@@ -99,7 +111,10 @@ export function createApp(options?: {
       hasher,
       revocationStore,
       snapshotStore,
+      priceDriverCache,
       marketDataProvider,
+      newsProvider,
+      priceDriverSummarizer,
     };
   };
 
@@ -383,6 +398,7 @@ export function createApp(options?: {
   );
   app.route('/api/v1/watchlist', createWatchlistRoutes(getDeps));
   app.route('/api/v1/market-data', createMarketDataRoutes(getDeps));
+  app.route('/api/v1/insights', createPriceDriverRoutes(getDeps));
 
   // API 404 Handler (RFC 7807)
   app.notFound((c) => {

@@ -18,7 +18,7 @@ import {
   useCreateCustomWatchlist,
   useIdxCatalogSearch,
   useUpdateCustomWatchlist,
-} from './useWatchlist';
+} from '@/client/features/watchlist/useWatchlist';
 
 interface CustomWatchlistModalProps {
   open: boolean;

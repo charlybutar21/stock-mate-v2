@@ -5,12 +5,11 @@ import {
   Info,
   Layers,
   Radar,
-  Search,
   Settings2,
   Target,
   TrendingDown,
 } from 'lucide-react';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { MarketStockDto, WatchlistItemDto } from '@/shared/contracts';
 import { DEFAULT_BUY_FEE_PCT, DEFAULT_SELL_FEE_PCT } from '@/shared/domain';
@@ -29,6 +28,7 @@ import { formatIdr, formatPercent } from '@/client/lib/formatters';
 import { useCalcMode } from '@/client/lib/useCalcMode';
 import { statusTone } from '@/client/lib/valuationTone';
 import { ForwardTab } from './ForwardTab';
+import { SimulatorStockPicker } from './SimulatorStockPicker';
 
 const GoalSeekTab = lazy(() =>
   import('./GoalSeekTab').then((m) => ({ default: m.GoalSeekTab })),
@@ -92,34 +92,13 @@ export function SimulatorPage() {
       : 'forward';
 
   const [selectedTicker, setSelectedTicker] = useState<string>('');
-  const [pickerQuery, setPickerQuery] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [feesOpen, setFeesOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SimulatorTabMode>(initialTab);
-  const pickerRef = useRef<HTMLDivElement>(null);
 
   const [buyFeePct, setBuyFeePct] = useState(String(DEFAULT_BUY_FEE_PCT));
   const [sellFeePct, setSellFeePct] = useState(String(DEFAULT_SELL_FEE_PCT));
   const [includeStampDuty, setIncludeStampDuty] = useState(false);
   const [existingAvgIncludesBuyFee, setExistingAvgIncludesBuyFee] = useState(isBrokerGross);
-
-  useEffect(() => {
-    if (!pickerOpen) return;
-    const onOutside = (e: MouseEvent) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
-        setPickerOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPickerOpen(false);
-    };
-    window.addEventListener('mousedown', onOutside);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onOutside);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [pickerOpen]);
 
   const allStocks = useMemo(() => merged?.items ?? [], [merged]);
 
@@ -150,30 +129,8 @@ export function SimulatorPage() {
     [effectiveStock],
   );
 
-  // Grouped search suggestions: Portfolio first, then full IHSG universe
-  const { portfolioMatches, marketMatches } = useMemo(() => {
-    const q = pickerQuery.trim().toLowerCase();
-    const matches = q
-      ? allStocks.filter(
-          (s) =>
-            s.ticker.toLowerCase().includes(q) || s.companyName.toLowerCase().includes(q),
-        )
-      : allStocks;
-
-    const portfolio = matches.filter((s) => s.ownedLots > 0).slice(0, 8);
-    const portfolioTickers = new Set(portfolio.map((s) => s.ticker));
-    const market = matches
-      .filter((s) => !portfolioTickers.has(s.ticker))
-      .sort((a, b) => (b.fundamentals.marketCapIdr ?? 0) - (a.fundamentals.marketCapIdr ?? 0))
-      .slice(0, 12);
-
-    return { portfolioMatches: portfolio, marketMatches: market };
-  }, [allStocks, pickerQuery]);
-
   const handleSelectTicker = (ticker: string) => {
     setSelectedTicker(ticker);
-    setPickerQuery('');
-    setPickerOpen(false);
     setSearchParams({ ticker }, { replace: true });
   };
 
@@ -251,87 +208,12 @@ export function SimulatorPage() {
           </div>
 
           {/* Searchable Stock Combobox across Portfolio + All IHSG */}
-          <div ref={pickerRef} className="relative">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-brand-600"
-              aria-hidden="true"
-            />
-            <Input
-              value={
-                pickerOpen
-                  ? pickerQuery
-                  : `${linkedStock.ticker} — ${linkedStock.companyName}`
-              }
-              onFocus={() => {
-                setPickerQuery('');
-                setPickerOpen(true);
-              }}
-              onChange={(e) => {
-                setPickerQuery(e.target.value);
-                setPickerOpen(true);
-              }}
-              placeholder={t.simulator.searchStockPlaceholder}
-              aria-label={t.simulator.selectStock}
-              className="h-10 pl-9 font-medium"
-            />
-
-            {pickerOpen && (
-              <div className="absolute right-0 left-0 z-40 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-border bg-panel shadow-xl divide-y divide-border/70">
-                {portfolioMatches.length > 0 && (
-                  <div>
-                    <div className="bg-subtle/70 px-3 py-1.5 text-[10px] font-bold tracking-wider text-muted uppercase">
-                      {t.simulator.groupPortfolio}
-                    </div>
-                    {portfolioMatches.map((s) => (
-                      <button
-                        key={s.ticker}
-                        type="button"
-                        onClick={() => handleSelectTicker(s.ticker)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-brand-50/70 cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <span className="font-mono font-bold text-ink">{s.ticker}</span>
-                          <span className="ml-2 truncate text-muted">{s.companyName}</span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2 font-mono tabular-nums">
-                          <Badge tone="info">
-                            {s.ownedLots} {t.common.lots}
-                          </Badge>
-                          <span className="font-semibold text-ink">{formatIdr(s.currentPrice)}</span>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                <div>
-                  <div className="bg-subtle/70 px-3 py-1.5 text-[10px] font-bold tracking-wider text-muted uppercase">
-                    {t.simulator.groupMarket}
-                  </div>
-                  {marketMatches.length > 0 ? (
-                    marketMatches.map((s) => (
-                      <button
-                        key={s.ticker}
-                        type="button"
-                        onClick={() => handleSelectTicker(s.ticker)}
-                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-brand-50/70 cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <span className="font-mono font-bold text-ink">{s.ticker}</span>
-                          <span className="ml-2 truncate text-muted">{s.companyName}</span>
-                        </div>
-                        <span className="shrink-0 font-mono font-semibold text-ink tabular-nums">
-                          {formatIdr(s.currentPrice)}
-                        </span>
-                      </button>
-                    ))
-                  ) : (
-                    <div className="px-3 py-3 text-xs text-muted">{t.watchlist.emptyAllStocksTitle}</div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+          <SimulatorStockPicker
+            allStocks={allStocks}
+            selectedTicker={linkedStock.ticker}
+            selectedCompanyName={linkedStock.companyName}
+            onSelectTicker={handleSelectTicker}
+          />
 
           {/* Collapsible Fee & Stamp Duty Drawer */}
           {feesOpen && (

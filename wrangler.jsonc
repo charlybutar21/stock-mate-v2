@@ -8,7 +8,13 @@
     "run_worker_first": ["/api/*"]
   },
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "ai": {
+    "binding": "AI"
   },
   // Strict IDX trading-hours sync (Mon-Fri WIB):
   //   - Intraday KV-only every 5 min during Sesi I & II (09:00-15:55 WIB; lunch break skipped in Worker; 0 D1 writes)
@@ -36,6 +42,9 @@
   "env": {
     "staging": {
       "name": "stock-mate-v2-staging",
+      "ai": {
+        "binding": "AI"
+      },
       "kv_namespaces": [
         {
           "binding": "STOCK_MATE_KV",

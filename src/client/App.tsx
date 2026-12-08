@@ -24,10 +24,10 @@ const WatchlistPage = lazy(() =>
   import('./features/watchlist/WatchlistPage').then((m) => ({ default: m.WatchlistPage })),
 );
 const StockDetailPage = lazy(() =>
-  import('./features/watchlist/StockDetailPage').then((m) => ({ default: m.StockDetailPage })),
+  import('./features/stock-detail/StockDetailPage').then((m) => ({ default: m.StockDetailPage })),
 );
-const RadarPage = lazy(() =>
-  import('./features/radar/RadarPage').then((m) => ({ default: m.RadarPage })),
+const ScreenerPage = lazy(() =>
+  import('./features/screener/ScreenerPage').then((m) => ({ default: m.ScreenerPage })),
 );
 const SimulatorPage = lazy(() =>
   import('./features/simulator/SimulatorPage').then((m) => ({ default: m.SimulatorPage })),
@@ -139,7 +139,7 @@ export function App() {
                         path="/screener"
                         element={
                           <RequireAuth>
-                            <RadarPage />
+                            <ScreenerPage />
                           </RequireAuth>
                         }
                       />

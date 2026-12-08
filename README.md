@@ -85,8 +85,11 @@ The frontend adopts a compact, mobile-first Stockbit/Ajaib-inspired interface wi
 
 ### 3.4 Stock Detail & 4-Tab Research Workbench (`/stocks/:ticker` & `/watchlist/:id`)
 - **Zero-Write Instant Detail (`/stocks/:ticker`):** Opens any IHSG stock immediately from the Edge snapshot without creating a D1 database row until the user explicitly saves custom assumptions, a buy position, or an investment thesis (backward-compatible `/watchlist/:id` remains supported) ([`StockDetailPage.tsx`](src/client/features/watchlist/StockDetailPage.tsx)).
-- **Balanced 4-Tab Layout with IDX-Standard Labels & Beginner Tooltips:**
-  1. **Overview:** Decision card (Valuation Status, MoS %, FQS Grade, Technical Signal), **Price Action Reference Plan** (`TradePlanCard` — IDX-tick-aligned Entry Zone, Hold Area, TP 1, TP 2, Risk Limit & R:R with visual price map and 1-click Simulator deep-links), Fair Value range bar, Value Trap Shield, and single non-duplicated Liquidity & Risk strip.
+- **Balanced 4-Tab Layout with Guided Flow, IDX-Standard Labels & Beginner Tooltips:**
+  1. **Overview (3-Step Guided Flow):**
+     - **Step 1 — Why Is This Stock Moving Today? (`PriceDriverCard`):** Hybrid attribution engine comparing today's move vs **IHSG** and **sector peer median/breadth**, intraday open-vs-current pressure, volume conviction (`Relative Volume`), RSI/52W/EMA technical triggers, live news headlines (Google News RSS with catalyst tags & KV cache), and **Cloudflare Workers AI** plain-language synthesis with automatic zero-hallucination deterministic fallback ([`price-driver.ts`](src/shared/domain/price-driver.ts), [`PriceDriverCard.tsx`](src/client/features/stock-detail/PriceDriverCard.tsx)).
+     - **Step 2 — Quick Verdict & Summary (`QuickSummaryCard`):** Composite Signal gauge, strengths, and watchouts.
+     - **Step 3 — Price Action Plan & Valuation (`TradePlanCard` + `FairValueRangeBar`):** IDX-tick-aligned Entry Zone, Hold Area, TP 1, TP 2, Risk Limit & R:R with 1-click Simulator deep-links, plus collapsible Key Ratios & Value Trap Shield.
   2. **Fundamentals & Valuation:** Standardized IDX ratios (`PER`, `PBV`, `ROE`, `DER`, `Dividend Yield`, `PEG`, `EPS`, `BVPS`, `DPS`), live client-side What-If sliders (`targetPer`, `targetPbv`, `discountRatePct`), and 4-pillar FQS breakdown.
   3. **Technical & Performance:** Multi-period performance vs IHSG (`Alpha` with tooltip), Trend & Momentum Score (`TMS`), Moving Averages (`EMA20`, `EMA50`, `SMA200`), `RSI 14`, `MACD`, `ADX 14`, `ATR 14`, and Support/Resistance — all localized with beginner-friendly `?` tooltips.
   4. **My Position & Notes:** Multi-entry tranche ledger (up to **20** buy entries with 2-decimal fixed-point precision `avg_buy_price_x100` and Stockbit auto-formatting `4,825.67`), target buy price, and investment thesis.
@@ -276,17 +279,21 @@ stock-mate-v2/
 │   │   ├── modules/
 │   │   │   ├── auth/                  # domain, application use cases, D1 repo, WebCryptoHasher, routes (IP + per-account throttle)
 │   │   │   ├── watchlist/             # domain, watchlist/catalog/custom use cases, D1 repos, SnapshotStore, routes
-│   │   │   └── market-data/           # domain types/sectors, GetIdxQuoteUseCase (D1 fallback), TradingView, routes
-│   │   └── __tests__/                 # API integration (node:sqlite), resilience/security & provider parser tests
+│   │   │   ├── market-data/           # domain types/sectors, GetIdxQuoteUseCase (D1 fallback), TradingView, routes
+│   │   │   └── price-driver/          # domain ports, AnalyzePriceDriverUseCase, Google News RSS, Workers AI summarizer, routes
+│   │   └── __tests__/                 # API integration (node:sqlite), price-driver, resilience/security & provider parser tests
 │   └── client/                        # React 19 SPA (zero runtime Zod in browser bundle)
 │       ├── App.tsx & main.tsx         # Providers, ErrorBoundary, lazy routes
-│       ├── components/ui/             # AppShell (4-menu DDD nav), ErrorBoundary, primitives, IntradayPriceCell, CalcModeSwitcher
+│       ├── components/
+│       │   ├── ui/                    # AppShell (4-menu DDD nav), ErrorBoundary, primitives, IntradayPriceCell, CalcModeSwitcher
+│       │   └── stock/                 # Shared cross-feature stock UI (MarketStockTable, StockFormModal, StockFilterToolbar, badges)
 │       ├── features/
 │       │   ├── auth/                  # LoginPage, RegisterPage, useAuth
-│       │   ├── portfolio/             # PortfolioPage (owned holdings, Valuation Mix, Allocation X-Ray)
-│       │   ├── watchlist/             # WatchlistPage (custom lists + candidates), 4-tab StockDetailPage, modals, useWatchlist
-│       │   ├── radar/                 # RadarPage (unified IHSG Screener), RadarFilterPanel, RadarResultsList, QualityBreakdownCard
-│       │   └── simulator/             # Universal SimulatorPage, ForwardTab, PyramidingTab, TakeProfitTab, GoalSeekTab
+│       │   ├── portfolio/             # PortfolioPage, usePortfolio, PortfolioOverviewSection, PortfolioRiskXrayCard
+│       │   ├── watchlist/             # WatchlistPage, useWatchlistView, CustomWatchlistQuickAdd, useWatchlist
+│       │   ├── stock-detail/          # StockDetailPage, useStockDetail, usePriceDriver, PriceDriverCard, StockHeroHeader & 4 tabs
+│       │   ├── screener/              # ScreenerPage, useScreener, ScreenerFilterPanel, ScreenerResultsList
+│       │   └── simulator/             # SimulatorPage, SimulatorStockPicker, ForwardTab, PyramidingTab, TakeProfitTab, GoalSeekTab
 │       ├── i18n/                      # Lazy-loaded en.ts & id.ts dictionaries + useI18n
 │       └── lib/                       # apiClient (20s timeout), catalogOverlay, Stockbit formatters, theme/privacy/calcMode/toast contexts
 ├── wrangler.jsonc                     # Cloudflare Workers, D1, KV, Assets & Cron configuration
@@ -343,6 +350,7 @@ Base path: `/api/v1` — all errors conform to **RFC 7807 (`application/problem+
 | `GET` / `POST` | `/api/v1/watchlist/groups/:groupId/stocks` | Cookie | — | Filter stocks in custom list or add ticker (max 100/list) |
 | `DELETE` | `/api/v1/watchlist/groups/:groupId/stocks/:ticker` | Cookie | — | Remove ticker from custom watchlist (`204`) |
 | `GET` | `/api/v1/market-data/idx/:ticker` | Cookie | `60/min` user | On-demand IDX quote (Composite fallback + Circuit Breaker) |
+| `GET` | `/api/v1/insights/price-driver/:ticker` | Cookie | `30/min` user | Hybrid "Why Is It Moving Today?" analysis (IHSG/sector attribution + Live News RSS + Workers AI / deterministic fallback, KV cached 15m) |
 
 ---
 

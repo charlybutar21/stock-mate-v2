@@ -11,9 +11,9 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import type { CatalogQuery, MarketStockDto } from '@/shared/contracts';
+import { CustomWatchlistModal } from '@/client/components/stock/CustomWatchlistModal';
+import { QualityBreakdownCard } from '@/client/components/stock/QualityBreakdownCard';
+import { SignalBadge, SignalMethodologyModal } from '@/client/components/stock/SignalBadge';
 import {
   Badge,
   Button,
@@ -25,189 +25,18 @@ import {
 } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
 import { formatPercent, formatShortDate } from '@/client/lib/formatters';
-import { useDebouncedValue } from '@/client/lib/useDebouncedValue';
 import { statusTone } from '@/client/lib/valuationTone';
-import { CustomWatchlistModal } from '@/client/features/watchlist/CustomWatchlistModal';
-import {
-  useCustomWatchlists,
-  useIdxCatalog,
-} from '@/client/features/watchlist/useWatchlist';
-import { QualityBreakdownCard } from './QualityBreakdownCard';
-import {
-  RadarFilterPanel,
-  type RadarFilterState,
-  type RadarPresetId,
-} from './RadarFilterPanel';
-import { RadarResultsList } from './RadarResultsList';
-import { SignalBadge, SignalMethodologyModal } from './SignalBadge';
+import { RadarFilterPanel } from './ScreenerFilterPanel';
+import { RadarResultsList } from './ScreenerResultsList';
+import { DEFAULT_SCREENER_FILTERS, useScreener } from './useScreener';
 
-const DEFAULT_RADAR_FILTERS: RadarFilterState = {
-  search: '',
-  sector: '',
-  valuationStatus: '',
-  qualityGrade: '',
-  qarpQuadrant: '',
-  signalRegime: '',
-  minMos: '',
-  minFqs: '',
-  minProfitability: '',
-  minGrowth: '',
-  minHealth: '',
-  minCashFlow: '',
-  minAdtvBillion: '',
-  minPiotroski: '',
-  excludeHighRiskTrap: false,
-  sort: 'signal_desc',
-};
-
-const PRESET_FILTERS: Record<Exclude<RadarPresetId, 'custom'>, Partial<RadarFilterState>> = {
-  all: { ...DEFAULT_RADAR_FILTERS },
-  signal_leaders: {
-    ...DEFAULT_RADAR_FILTERS,
-    signalRegime: 'STRONG_BULLISH',
-    minAdtvBillion: '1',
-    excludeHighRiskTrap: true,
-    sort: 'signal_desc',
-  },
-  prime: {
-    ...DEFAULT_RADAR_FILTERS,
-    minMos: '20',
-    minFqs: '76',
-    minProfitability: '65',
-    minHealth: '60',
-    minAdtvBillion: '1',
-    excludeHighRiskTrap: true,
-    sort: 'qarp_desc',
-  },
-  compounders: {
-    ...DEFAULT_RADAR_FILTERS,
-    minFqs: '82',
-    minProfitability: '75',
-    minGrowth: '65',
-    minCashFlow: '70',
-    minAdtvBillion: '1',
-    excludeHighRiskTrap: true,
-    sort: 'fqs_desc',
-  },
-  fortress: {
-    ...DEFAULT_RADAR_FILTERS,
-    minMos: '15',
-    minHealth: '80',
-    minCashFlow: '80',
-    minAdtvBillion: '1',
-    excludeHighRiskTrap: true,
-    sort: 'qarp_desc',
-  },
-  garp: {
-    ...DEFAULT_RADAR_FILTERS,
-    minMos: '15',
-    minGrowth: '75',
-    minProfitability: '60',
-    minAdtvBillion: '1',
-    excludeHighRiskTrap: true,
-    sort: 'qarp_desc',
-  },
-};
-
-function parseOptionalNumber(raw: string): number | undefined {
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  const num = Number(trimmed);
-  return Number.isFinite(num) ? num : undefined;
-}
-
-export function RadarPage() {
+export function ScreenerPage() {
   const { t, lang } = useI18n();
-  const navigate = useNavigate();
+  const s = useScreener();
 
-  const [preset, setPreset] = useState<RadarPresetId>('all');
-  const [filters, setFilters] = useState<RadarFilterState>(DEFAULT_RADAR_FILTERS);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [xrayStock, setXrayStock] = useState<MarketStockDto | null>(null);
-  const [methodologyOpen, setMethodologyOpen] = useState(false);
-  const [createGroupSeedTicker, setCreateGroupSeedTicker] = useState<string | null>(null);
-  const [createGroupOpen, setCreateGroupOpen] = useState(false);
-
-  const debouncedSearch = useDebouncedValue(filters.search, 200);
-
-  const catalogQuery: Partial<CatalogQuery> = {
-    search: debouncedSearch.trim() || undefined,
-    sector: filters.sector || undefined,
-    valuationStatus: filters.valuationStatus || undefined,
-    qualityGrade: filters.qualityGrade || undefined,
-    qarpQuadrant: filters.qarpQuadrant || undefined,
-    signalRegime: filters.signalRegime || undefined,
-    minMos: parseOptionalNumber(filters.minMos),
-    minFqs: parseOptionalNumber(filters.minFqs),
-    minProfitability: parseOptionalNumber(filters.minProfitability),
-    minGrowth: parseOptionalNumber(filters.minGrowth),
-    minHealth: parseOptionalNumber(filters.minHealth),
-    minCashFlow: parseOptionalNumber(filters.minCashFlow),
-    minAdtvBillion: parseOptionalNumber(filters.minAdtvBillion),
-    minPiotroski: parseOptionalNumber(filters.minPiotroski),
-    excludeHighRiskTrap: filters.excludeHighRiskTrap || undefined,
-    sort: filters.sort,
-    page,
-    pageSize,
-  };
-
-  const { data: catalogData, isLoading, isFetching, isError } = useIdxCatalog(catalogQuery, true);
-  const { data: customGroups = [] } = useCustomWatchlists();
-
-  const applyPreset = (id: Exclude<RadarPresetId, 'custom'>) => {
-    setPreset(id);
-    setFilters({ ...DEFAULT_RADAR_FILTERS, ...PRESET_FILTERS[id] });
-    setPage(1);
-  };
-
-  const patchFilters = (patch: Partial<RadarFilterState>) => {
-    setPreset('custom');
-    setFilters((prev) => ({ ...prev, ...patch }));
-    setPage(1);
-  };
-
-  const resetAll = () => {
-    applyPreset('all');
-  };
-
-  const activeAdvancedCount = [
-    filters.minFqs,
-    filters.minMos,
-    filters.minProfitability,
-    filters.minGrowth,
-    filters.minHealth,
-    filters.minCashFlow,
-    filters.minAdtvBillion,
-    filters.minPiotroski,
-  ].filter(Boolean).length;
-
-  const hasAnyFilter =
-    preset !== 'all' ||
-    Boolean(
-      filters.search ||
-        filters.sector ||
-        filters.valuationStatus ||
-        filters.qualityGrade ||
-        filters.qarpQuadrant ||
-        filters.signalRegime ||
-        filters.excludeHighRiskTrap ||
-        activeAdvancedCount > 0,
-    );
-
-  // Zero-write instant navigation directly to /stocks/:ticker and /simulator?ticker=
-  const handleOpenDetail = (stock: MarketStockDto) => {
-    navigate(`/stocks/${stock.ticker}`, { state: { from: '/screener' } });
-  };
-
-  const handleOpenSimulator = (stock: MarketStockDto) => {
-    navigate(`/simulator?ticker=${stock.ticker}`);
-  };
-
-  const summary = catalogData?.summary;
-  const items = catalogData?.items ?? [];
-  const pagination = catalogData?.pagination;
+  const summary = s.catalogData?.summary;
+  const items = s.catalogData?.items ?? [];
+  const pagination = s.catalogData?.pagination;
   const startItem =
     pagination && pagination.totalItems > 0 ? (pagination.page - 1) * pagination.pageSize + 1 : 0;
   const endItem = pagination
@@ -234,7 +63,7 @@ export function RadarPage() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => setMethodologyOpen(true)}
+            onClick={() => s.setMethodologyOpen(true)}
             className="h-7 text-xs"
           >
             <HelpCircle className="h-3.5 w-3.5 text-brand-700" aria-hidden="true" />
@@ -253,20 +82,20 @@ export function RadarPage() {
         </div>
       </div>
 
-      {/* Compliant Multi-Factor Signal Summary Cards (Clickable Quick Filters) */}
+      {/* Multi-Factor Signal Summary Quick-Filter Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <button
           type="button"
           onClick={() =>
-            patchFilters({
-              signalRegime: filters.signalRegime === 'STRONG_BULLISH' ? '' : 'STRONG_BULLISH',
+            s.patchFilters({
+              signalRegime: s.filters.signalRegime === 'STRONG_BULLISH' ? '' : 'STRONG_BULLISH',
               sort: 'signal_desc',
             })
           }
-          aria-pressed={filters.signalRegime === 'STRONG_BULLISH'}
+          aria-pressed={s.filters.signalRegime === 'STRONG_BULLISH'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.signalRegime === 'STRONG_BULLISH'
+            s.filters.signalRegime === 'STRONG_BULLISH'
               ? 'border-positive-600/55 bg-positive-50/75 shadow-xs'
               : 'border-border bg-panel hover:border-positive-600/40 hover:bg-positive-50/30',
           )}
@@ -286,15 +115,15 @@ export function RadarPage() {
         <button
           type="button"
           onClick={() =>
-            patchFilters({
-              signalRegime: filters.signalRegime === 'CONSTRUCTIVE' ? '' : 'CONSTRUCTIVE',
+            s.patchFilters({
+              signalRegime: s.filters.signalRegime === 'CONSTRUCTIVE' ? '' : 'CONSTRUCTIVE',
               sort: 'signal_desc',
             })
           }
-          aria-pressed={filters.signalRegime === 'CONSTRUCTIVE'}
+          aria-pressed={s.filters.signalRegime === 'CONSTRUCTIVE'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.signalRegime === 'CONSTRUCTIVE'
+            s.filters.signalRegime === 'CONSTRUCTIVE'
               ? 'border-brand-600/55 bg-brand-50/75 shadow-xs'
               : 'border-border bg-panel hover:border-brand-600/40 hover:bg-brand-50/30',
           )}
@@ -314,15 +143,15 @@ export function RadarPage() {
         <button
           type="button"
           onClick={() =>
-            patchFilters({
-              signalRegime: filters.signalRegime === 'NEUTRAL' ? '' : 'NEUTRAL',
+            s.patchFilters({
+              signalRegime: s.filters.signalRegime === 'NEUTRAL' ? '' : 'NEUTRAL',
               sort: 'signal_desc',
             })
           }
-          aria-pressed={filters.signalRegime === 'NEUTRAL'}
+          aria-pressed={s.filters.signalRegime === 'NEUTRAL'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.signalRegime === 'NEUTRAL'
+            s.filters.signalRegime === 'NEUTRAL'
               ? 'border-warning-600/55 bg-warning-50/75 shadow-xs'
               : 'border-border bg-panel hover:border-warning-600/40 hover:bg-warning-50/30',
           )}
@@ -341,15 +170,15 @@ export function RadarPage() {
         <button
           type="button"
           onClick={() =>
-            patchFilters({
-              signalRegime: filters.signalRegime === 'CAUTION' ? '' : 'CAUTION',
+            s.patchFilters({
+              signalRegime: s.filters.signalRegime === 'CAUTION' ? '' : 'CAUTION',
               sort: 'signal_desc',
             })
           }
-          aria-pressed={filters.signalRegime === 'CAUTION'}
+          aria-pressed={s.filters.signalRegime === 'CAUTION'}
           className={cn(
             'rounded-xl border p-4 text-left transition-all cursor-pointer',
-            filters.signalRegime === 'CAUTION'
+            s.filters.signalRegime === 'CAUTION'
               ? 'border-negative-600/55 bg-negative-50/75 shadow-xs'
               : 'border-border bg-panel hover:border-negative-600/40 hover:bg-negative-50/30',
           )}
@@ -372,7 +201,7 @@ export function RadarPage() {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
-            onClick={resetAll}
+            onClick={s.resetAll}
             className="inline-flex items-center gap-1.5 rounded-full border border-border bg-panel px-3 py-1 font-medium text-muted transition-colors hover:border-brand-600/40 hover:text-ink cursor-pointer"
           >
             <span>{t.radar.kpiTotal}:</span>
@@ -380,18 +209,16 @@ export function RadarPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPreset('custom');
-              setFilters({
-                ...DEFAULT_RADAR_FILTERS,
+            onClick={() =>
+              s.patchFilters({
+                ...DEFAULT_SCREENER_FILTERS,
                 qarpQuadrant: 'PRIME_OPPORTUNITY',
                 sort: 'qarp_desc',
-              });
-              setPage(1);
-            }}
+              })
+            }
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer',
-              filters.qarpQuadrant === 'PRIME_OPPORTUNITY'
+              s.filters.qarpQuadrant === 'PRIME_OPPORTUNITY'
                 ? 'border-positive-600/50 bg-positive-50 text-positive-700'
                 : 'border-border bg-panel text-muted hover:border-positive-600/40 hover:text-positive-700',
             )}
@@ -402,14 +229,12 @@ export function RadarPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPreset('custom');
-              setFilters({ ...DEFAULT_RADAR_FILTERS, qualityGrade: 'S', sort: 'fqs_desc' });
-              setPage(1);
-            }}
+            onClick={() =>
+              s.patchFilters({ ...DEFAULT_SCREENER_FILTERS, qualityGrade: 'S', sort: 'fqs_desc' })
+            }
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer',
-              filters.qualityGrade === 'S'
+              s.filters.qualityGrade === 'S'
                 ? 'border-positive-600/50 bg-positive-50 text-positive-700'
                 : 'border-border bg-panel text-muted hover:border-positive-600/40 hover:text-ink',
             )}
@@ -419,14 +244,12 @@ export function RadarPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPreset('custom');
-              setFilters({ ...DEFAULT_RADAR_FILTERS, qualityGrade: 'A', sort: 'fqs_desc' });
-              setPage(1);
-            }}
+            onClick={() =>
+              s.patchFilters({ ...DEFAULT_SCREENER_FILTERS, qualityGrade: 'A', sort: 'fqs_desc' })
+            }
             className={cn(
               'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-medium transition-colors cursor-pointer',
-              filters.qualityGrade === 'A'
+              s.filters.qualityGrade === 'A'
                 ? 'border-brand-600/50 bg-brand-50 text-brand-700'
                 : 'border-border bg-panel text-muted hover:border-brand-600/40 hover:text-ink',
             )}
@@ -439,23 +262,23 @@ export function RadarPage() {
 
       {/* Smart Presets & Filter Bar */}
       <RadarFilterPanel
-        preset={preset}
-        filters={filters}
-        advancedOpen={advancedOpen}
-        activeAdvancedCount={activeAdvancedCount}
-        hasAnyFilter={hasAnyFilter}
+        preset={s.preset}
+        filters={s.filters}
+        advancedOpen={s.advancedOpen}
+        activeAdvancedCount={s.activeAdvancedCount}
+        hasAnyFilter={s.hasAnyFilter}
         pagination={pagination}
         startItem={startItem}
         endItem={endItem}
-        onApplyPreset={applyPreset}
-        onPatchFilters={patchFilters}
-        onToggleAdvanced={() => setAdvancedOpen((v) => !v)}
-        onResetAll={resetAll}
+        onApplyPreset={s.applyPreset}
+        onPatchFilters={s.patchFilters}
+        onToggleAdvanced={() => s.setAdvancedOpen((v) => !v)}
+        onResetAll={s.resetAll}
       />
 
-      {/* Main Radar Screener Results */}
+      {/* Screener Results */}
       <Card className="overflow-hidden p-0">
-        {isLoading ? (
+        {s.isLoading ? (
           <div className="space-y-3 p-5">
             <Skeleton className="h-10 w-full" />
             <Skeleton className="h-12 w-full" />
@@ -463,14 +286,14 @@ export function RadarPage() {
             <Skeleton className="h-12 w-full" />
             <Skeleton className="h-12 w-full" />
           </div>
-        ) : isError ? (
+        ) : s.isError ? (
           <div className="p-8 text-center text-sm text-muted">{t.common.unexpectedError}</div>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
             <RadarIcon className="h-10 w-10 text-muted/45" aria-hidden="true" />
             <h3 className="mt-3 font-display text-base font-bold text-ink">{t.radar.emptyTitle}</h3>
             <p className="mt-1 max-w-md text-xs text-muted">{t.radar.emptyBody}</p>
-            <Button variant="secondary" size="sm" onClick={resetAll} className="mt-4">
+            <Button variant="secondary" size="sm" onClick={s.resetAll} className="mt-4">
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               {t.watchlist.resetFilters}
             </Button>
@@ -478,20 +301,17 @@ export function RadarPage() {
         ) : (
           <RadarResultsList
             items={items}
-            isFetching={isFetching}
-            activeSector={filters.sector}
+            isFetching={s.isFetching}
+            activeSector={s.filters.sector}
             openingTicker={null}
-            customGroups={customGroups}
+            customGroups={s.customGroups}
             onToggleSector={(sec) =>
-              patchFilters({ sector: filters.sector === sec ? '' : sec })
+              s.patchFilters({ sector: s.filters.sector === sec ? '' : sec })
             }
-            onOpenXray={setXrayStock}
-            onOpenDetail={handleOpenDetail}
-            onOpenSimulator={handleOpenSimulator}
-            onCreateWatchlistWithTicker={(ticker) => {
-              setCreateGroupSeedTicker(ticker);
-              setCreateGroupOpen(true);
-            }}
+            onOpenXray={s.setXrayStock}
+            onOpenDetail={s.handleOpenDetail}
+            onOpenSimulator={s.handleOpenSimulator}
+            onCreateWatchlistWithTicker={s.openCreateGroupWithTicker}
           />
         )}
 
@@ -509,10 +329,10 @@ export function RadarPage() {
                 {t.watchlist.paginationStocks}
               </span>
               <Select
-                value={String(pageSize)}
+                value={String(s.pageSize)}
                 onChange={(e) => {
-                  setPageSize(Number(e.target.value));
-                  setPage(1);
+                  s.setPageSize(Number(e.target.value));
+                  s.setPage(1);
                 }}
                 className="h-8 w-auto py-0 text-xs"
                 aria-label={t.watchlist.paginationPerPage}
@@ -528,7 +348,7 @@ export function RadarPage() {
                 variant="secondary"
                 size="sm"
                 disabled={pagination.page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                onClick={() => s.setPage((p) => Math.max(1, p - 1))}
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 {t.watchlist.paginationPrev}
@@ -540,7 +360,7 @@ export function RadarPage() {
                 variant="secondary"
                 size="sm"
                 disabled={pagination.page >= pagination.totalPages}
-                onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+                onClick={() => s.setPage((p) => Math.min(pagination.totalPages, p + 1))}
               >
                 {t.watchlist.paginationNext}
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -552,40 +372,40 @@ export function RadarPage() {
 
       {/* Quality X-Ray Modal */}
       <Modal
-        open={Boolean(xrayStock)}
-        onClose={() => setXrayStock(null)}
+        open={Boolean(s.xrayStock)}
+        onClose={() => s.setXrayStock(null)}
         title={
-          xrayStock
-            ? `${xrayStock.ticker} — ${t.radar.xrayModalTitle}`
+          s.xrayStock
+            ? `${s.xrayStock.ticker} — ${t.radar.xrayModalTitle}`
             : t.radar.xrayModalTitle
         }
         maxWidthClass="max-w-3xl"
       >
-        {xrayStock && (
+        {s.xrayStock && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-lg font-bold text-ink">{xrayStock.ticker}</span>
-                  <SignalBadge signal={xrayStock.signal} />
-                  <Badge tone="neutral">{t.sectors[xrayStock.sector]}</Badge>
-                  <Badge tone={statusTone(xrayStock.valuation.valuationStatus)}>
-                    {t.valuationStatus[xrayStock.valuation.valuationStatus]}
-                    {xrayStock.valuation.mosPct !== null
-                      ? ` (${formatPercent(xrayStock.valuation.mosPct, true)})`
+                  <span className="font-mono text-lg font-bold text-ink">{s.xrayStock.ticker}</span>
+                  <SignalBadge signal={s.xrayStock.signal} />
+                  <Badge tone="neutral">{t.sectors[s.xrayStock.sector]}</Badge>
+                  <Badge tone={statusTone(s.xrayStock.valuation.valuationStatus)}>
+                    {t.valuationStatus[s.xrayStock.valuation.valuationStatus]}
+                    {s.xrayStock.valuation.mosPct !== null
+                      ? ` (${formatPercent(s.xrayStock.valuation.mosPct, true)})`
                       : ''}
                   </Badge>
                 </div>
-                <p className="mt-0.5 text-xs text-muted">{xrayStock.companyName}</p>
+                <p className="mt-0.5 text-xs text-muted">{s.xrayStock.companyName}</p>
               </div>
               <div className="flex items-center gap-2">
                 <Button
                   variant="secondary"
                   size="sm"
                   onClick={() => {
-                    const target = xrayStock;
-                    setXrayStock(null);
-                    void handleOpenDetail(target);
+                    const target = s.xrayStock!;
+                    s.setXrayStock(null);
+                    s.handleOpenDetail(target);
                   }}
                 >
                   <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -594,9 +414,9 @@ export function RadarPage() {
                 <Button
                   size="sm"
                   onClick={() => {
-                    const target = xrayStock;
-                    setXrayStock(null);
-                    void handleOpenSimulator(target);
+                    const target = s.xrayStock!;
+                    s.setXrayStock(null);
+                    s.handleOpenSimulator(target);
                   }}
                 >
                   <Calculator className="h-3.5 w-3.5" aria-hidden="true" />
@@ -606,9 +426,9 @@ export function RadarPage() {
             </div>
 
             <QualityBreakdownCard
-              quality={xrayStock.quality}
-              fundamentals={xrayStock.fundamentals}
-              dividendYieldPct={xrayStock.valuation.ratios.dividendYieldPct}
+              quality={s.xrayStock.quality}
+              fundamentals={s.xrayStock.fundamentals}
+              dividendYieldPct={s.xrayStock.valuation.ratios.dividendYieldPct}
               compact
             />
           </div>
@@ -616,17 +436,14 @@ export function RadarPage() {
       </Modal>
 
       <CustomWatchlistModal
-        open={createGroupOpen}
-        onClose={() => {
-          setCreateGroupOpen(false);
-          setCreateGroupSeedTicker(null);
-        }}
-        initialTicker={createGroupSeedTicker}
+        open={s.createGroupOpen}
+        onClose={s.closeCreateGroup}
+        initialTicker={s.createGroupSeedTicker}
       />
 
       <SignalMethodologyModal
-        open={methodologyOpen}
-        onClose={() => setMethodologyOpen(false)}
+        open={s.methodologyOpen}
+        onClose={() => s.setMethodologyOpen(false)}
       />
     </div>
   );

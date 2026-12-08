@@ -6,7 +6,7 @@ import type {
 } from '@/shared/domain';
 import { Card, cn } from '@/client/components/ui/primitives';
 import { useI18n } from '@/client/i18n/useI18n';
-import { SignalBadge } from '@/client/features/radar/SignalBadge';
+import { SignalBadge } from '@/client/components/stock/SignalBadge';
 
 function gaugeStrokeColor(score: number | null): string {
   if (score === null) return 'stroke-muted/40';

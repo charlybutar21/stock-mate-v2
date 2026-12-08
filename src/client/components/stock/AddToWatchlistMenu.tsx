@@ -8,7 +8,7 @@ import { useToast } from '@/client/lib/useToast';
 import {
   useAddStockToCustomWatchlist,
   useRemoveStockFromCustomWatchlist,
-} from './useWatchlist';
+} from '@/client/features/watchlist/useWatchlist';
 
 interface AddToWatchlistMenuProps {
   ticker: string;

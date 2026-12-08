@@ -18,9 +18,9 @@ import {
   formatPercent,
 } from '@/client/lib/formatters';
 import { statusTone } from '@/client/lib/valuationTone';
-import { AddToWatchlistMenu } from '@/client/features/watchlist/AddToWatchlistMenu';
-import { PillarMiniGrid, QualityScoreBadge } from './QualityScoreBadge';
-import { SignalBadge } from './SignalBadge';
+import { AddToWatchlistMenu } from '@/client/components/stock/AddToWatchlistMenu';
+import { PillarMiniGrid, QualityScoreBadge } from '@/client/components/stock/QualityScoreBadge';
+import { SignalBadge } from '@/client/components/stock/SignalBadge';
 
 interface RadarResultsListProps {
   items: MarketStockDto[];

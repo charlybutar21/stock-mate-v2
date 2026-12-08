@@ -36,7 +36,7 @@ import {
   useCreateWatchlistItem,
   useFetchIdxQuote,
   useUpdateWatchlistItem,
-} from './useWatchlist';
+} from '@/client/features/watchlist/useWatchlist';
 
 const MAX_IDX_PRICE = 100_000_000;
 const TICKER_REGEX = /^[A-Z]{4}$/;
